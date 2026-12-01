@@ -40,7 +40,7 @@ public:
     bool take_escape();
 
     bool driving() const { return enabled_ && !menu_ && !pad_; }
-    bool shown() const { return enabled_ && (driving() || (menu_ && menu_back_)); }
+    bool shown() const { return enabled_ && (driving() || (menu_ && menu_back_ && !pad_)); }   // (none with a controller)
     void set_enabled(bool on) { enabled_ = on; dirty_ = true; }
     // The frame rate in the top right corner (four fingers turn it on and
     // off), shown with a game controller too: the text, once a second

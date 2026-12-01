@@ -187,7 +187,7 @@ bool TouchControls::on_event(const SDL_Event& e, float x, float y) {
     bool down = e.type == SDL_EVENT_FINGER_DOWN, up = e.type == SDL_EVENT_FINGER_UP || e.type == SDL_EVENT_FINGER_CANCELED;
 
     if (menu_) {   // the menus take every touch but BACK
-        if (down && hit(x, y) == BACK) {
+        if (down && !pad_ && hit(x, y) == BACK) {
             escape_ = true;
             return true;
         }
