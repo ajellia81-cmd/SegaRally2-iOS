@@ -171,7 +171,7 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
     {OPT_SPEAKERS, AUDIO_TAB, L"SOUND"}, {OPT_SAMPLES, AUDIO_TAB},
     {OPT_CONNECTED, CONTROLS_TAB, L"DEVICES"},
     {OPT_BIND, CONTROLS_TAB, L"KEYS"},
-    {OPT_VIBRATION, CONTROLS_TAB, L"GAMEPAD"},
+    {OPT_VIBRATION, CONTROLS_TAB, L"GAMEPAD"}, {OPT_PROMPTS, CONTROLS_TAB},
     {OPT_WHEEL, WHEEL_TAB, L"CONTROLS"},
 #else
     {OPT_EXPERIENCE, EXPERIENCE_TAB, L"EDITION"}, {OPT_ARCADE_ASPECT, EXPERIENCE_TAB},
@@ -188,7 +188,7 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
     {OPT_SPEAKERS, AUDIO_TAB, L"SOUND"}, {OPT_REAR, AUDIO_TAB}, {OPT_SAMPLES, AUDIO_TAB},
     {OPT_CONNECTED, CONTROLS_TAB, L"DEVICES"},
     {OPT_BIND, CONTROLS_TAB, L"KEYS"},   // (its heading: bind_lines' group, KEYBOARD KEYS or GAMEPAD BUTTONS)
-    {OPT_VIBRATION, CONTROLS_TAB, L"GAMEPAD"}, {OPT_TRIGGERS, CONTROLS_TAB},
+    {OPT_VIBRATION, CONTROLS_TAB, L"GAMEPAD"}, {OPT_TRIGGERS, CONTROLS_TAB}, {OPT_PROMPTS, CONTROLS_TAB},
     {OPT_WHEEL, WHEEL_TAB, L"CONTROLS"},   // (its headings: each wheel_lines row's group)
 #endif
 };   // (DIFFICULTY: in PLAY > ARCADE CLASSIC's race set-up)
@@ -243,6 +243,7 @@ std::vector<Frontend::Item> Frontend::items() const {
     static const wchar_t* const AA[8] = {L"MSAA 4X", L"DLAA", L"OFF", L"DLSS QUALITY", L"DLSS BALANCED",
                                          L"DLSS PERFORMANCE", L"DLSS ULTRA PERFORMANCE", L"FXAA"};
     static const wchar_t* const BLOOM_LEVELS[4] = {L"OFF", L"LOW", L"MEDIUM", L"HIGH"};
+    static const wchar_t* const PROMPT_STYLES[3] = {L"AUTO", L"XBOX", L"PLAYSTATION"};
     static const wchar_t* const SPEAKERS[3] = {L"STEREO", L"SURROUND 4.0", L"HEADPHONES"};
     static const wchar_t* const SPEAKER_HINTS[3] = {
         L"Front and rear sound mixed on two speakers",
@@ -403,17 +404,17 @@ std::vector<Frontend::Item> Frontend::items() const {
                 {OPT_CAR_SHADOWS, L"CAR SHADOWS", on_off(settings.car_shadows),
                  L"The shadows of trees and scenery fall on the cars themselves (with SUN SHADOWS on)"},
                 {OPT_RT, L"RAY TRACING", !rt_available ? L"N/A" : RT_MODES[settings.ray_tracing],
-                 !rt_available ? L"Needs a graphics card with ray tracing (NVIDIA RTX 30, AMD RX 7000 or newer)"
+                 !rt_available ? L"Needs a graphics card with ray tracing (NVIDIA RTX 20, AMD RX 6000 or newer)"
                                : RT_HINTS[settings.ray_tracing],
                  rt_available},
                 {OPT_HDR, L"HDR LIGHTING", on_off(settings.hdr),
                  L"Bright light keeps its detail instead of clipping to white; exposure adapts gently"},
                 {OPT_REFLECT, L"RT REFLECTIONS", !rt_available ? L"N/A" : on_off(settings.reflections),
-                 !rt_available ? L"Needs a graphics card with ray tracing (NVIDIA RTX 30, AMD RX 7000 or newer)"
+                 !rt_available ? L"Needs a graphics card with ray tracing (NVIDIA RTX 20, AMD RX 6000 or newer)"
                                : L"The scenery, the stands and the other cars mirrored on the cars' paint and glass (with ray tracing on)",
                  rt_available},
                 {OPT_GI, L"GLOBAL ILLUMINATION", !rt_available ? L"N/A" : on_off(settings.gi != 0),
-                 !rt_available ? L"Needs a graphics card with ray tracing (NVIDIA RTX 30, AMD RX 7000 or newer)"
+                 !rt_available ? L"Needs a graphics card with ray tracing (NVIDIA RTX 20, AMD RX 6000 or newer)"
                                : GI_HINTS[settings.gi ? 1 : 0],
                  rt_available},
                 {OPT_DUST, L"DUST", settings.dust ? L"ENHANCED" : L"ORIGINAL",
@@ -450,12 +451,15 @@ std::vector<Frontend::Item> Frontend::items() const {
                  L"The gamepad rumbles with the steering wheel's force feedback: bumps, slides and crashes"},
                 {OPT_TRIGGERS, L"TRIGGER RUMBLE", settings.trigger_rumble ? std::to_wstring(settings.trigger_rumble) + L"%" : std::wstring(L"OFF"),
                  L"Xbox One / Series pads: the brake trigger trembles as you slow down, the accelerator as the wheels spin, "
-                 L"both over bumps (a share of VIBRATION)"}};
+                 L"both over bumps (a share of VIBRATION)"},
+                {OPT_PROMPTS, L"BUTTON PROMPTS", PROMPT_STYLES[std::clamp(settings.button_prompts, 0, 2)],
+                 L"The gamepad's buttons in the menus. AUTO: a DualShock or DualSense shows its own, other pads the Xbox ones. "
+                 L"Through Steam Input or DS4Windows a PlayStation pad looks like an Xbox one: choose PLAYSTATION"}};
         for (size_t i = 0; i < bind_lines.size(); i++)   // OPTIONS > CONTROLS' keys, from bindings.h
             all.push_back({OPT_BIND, bind_lines[i].label, bind_lines[i].value, bind_lines[i].hint, true, int(i)});
         for (size_t i = 0; i < wheel_lines.size(); i++)   // OPTIONS > WHEEL, from wheel.h
             all.push_back({OPT_WHEEL, wheel_lines[i].label, wheel_lines[i].value, wheel_lines[i].hint, true, int(i)});
-        std::vector<Item> list = {{TABS, L"", L"", pad_prompts ? L"LB / RB change the section"
+        std::vector<Item> list = {{TABS, L"", L"", pad_prompts ? pad_playstation ? L"L1 / R1 change the section" : L"LB / RB change the section"
                                                                : L"Q / E or Tab change the section, or click one"}};
         for (const OptionTab& o : OPTION_TABS)   // the tab's options in their order, then any not listed
             for (const Item& it : all) {
@@ -728,6 +732,7 @@ void Frontend::activate(const Item& it, int dir) {
     case OPT_WHEEL: wheel_row = it.index; wheel_dir = dir; push(Action::WheelRow); break;
     case OPT_BIND: bind_row = it.index; push(Action::BindRow); break;
     case OPT_VIBRATION: settings.vibration = (settings.vibration + dir + 4) % 4; push(Action::SettingsChanged); break;
+    case OPT_PROMPTS: settings.button_prompts = (settings.button_prompts + dir + 3) % 3; push(Action::SettingsChanged); break;
     case OPT_TRIGGERS:   // 0..100 % in steps of 10; a click past the top starts again from OFF
         settings.trigger_rumble = dir > 0 && settings.trigger_rumble >= 100 && wrap_
                                       ? 0 : std::clamp(settings.trigger_rumble + 10 * dir, 0, 100);
@@ -790,7 +795,10 @@ bool Frontend::key(int vk) {
         if (vk == VK_RETURN || vk == VK_SPACE || vk == VK_ESCAPE || vk == VK_BACK) skip_splash();
         return true;
     }
-    if (starting) return true;   // nothing to choose while the game starts
+    if (starting) {   // LOADING: nothing to choose, only Esc to give PLAY up
+        if (vk == VK_ESCAPE || vk == VK_BACK) push(Action::CancelPlay);
+        return true;
+    }
     if (slide_from_ >= 0) finish_slide();   // the entries moving: in place at once, and the key does its job
     if (drop_open_) return drop_key(vk);
     if (setup_open_ && screen_ == Screen::Play) return setup_key(vk);
@@ -1343,6 +1351,7 @@ bool Frontend::first_value(Id id) {
     case OPT_LIVERIES: s.hd_liveries = true; break;
     case OPT_VIBRATION: s.vibration = 0; break;
     case OPT_TRIGGERS: s.trigger_rumble = 0; break;
+    case OPT_PROMPTS: s.button_prompts = 0; break;
     default: return false;
     }
     return true;
@@ -1754,13 +1763,26 @@ void Frontend::sprite_turned(const Pictures& pics, float cx, float cy, float w, 
         }
 }
 
+// An Xbox pad's button (as the menus name them) as a PlayStation pad's: its
+// picture in res/pad/ps, and the name drawn without one
+static const wchar_t* playstation_name(const std::wstring& button) {
+    static const wchar_t* const XBOX_PS[][2] = {{L"A", L"CROSS"},  {L"B", L"CIRCLE"},  {L"X", L"SQUARE"},  {L"Y", L"TRIANGLE"},
+                                                {L"LB", L"L1"},    {L"RB", L"R1"},     {L"LT", L"L2"},     {L"RT", L"R2"},
+                                                {L"LS", L"L3"},    {L"RS", L"R3"},     {L"MENU", L"OPTIONS"}, {L"VIEW", L"SHARE"}};
+    for (const auto& m : XBOX_PS)
+        if (button == m[0]) return m[1];
+    return nullptr;
+}
+
 const Frontend::Picture& Frontend::pad_icon(const std::wstring& button) {
-    auto it = pad_icons_.find(button);
+    const wchar_t* ps = pad_playstation ? playstation_name(button) : nullptr;
+    std::wstring name = ps ? std::wstring(L"ps/") + ps : button;
+    auto it = pad_icons_.find(name);
     if (it != pad_icons_.end()) return it->second;
-    std::wstring name = button;
-    for (wchar_t& c : name) c = towlower(c);
-    Picture& p = pad_icons_[button];
-    load_image(L"res/pad/" + name + L".png", p.px, p.w, p.h);
+    Picture& p = pad_icons_[name];
+    std::wstring file = name;
+    for (wchar_t& c : file) c = towlower(c);
+    load_image(L"res/pad/" + file + L".png", p.px, p.w, p.h);
     return p;
 }
 
@@ -1778,6 +1800,7 @@ void Frontend::prompt(int& x, int y, int h, const wchar_t* pad_button, const wch
     } else if (pad_prompts && pad_button) {   // no picture: a coloured disc or a grey pill with its name
         std::wstring b = pad_button;
         uint32_t c = b == L"A" ? PAD_A : b == L"B" ? PAD_B : b == L"Y" ? PAD_Y : b == L"X" ? PAD_X : KEYCAP;
+        if (const wchar_t* ps = pad_playstation ? playstation_name(b) : nullptr) b = ps, c = KEYCAP;
         int bw = std::max(h, measure(MONO, U(17), b) + U(20));
         pill(x, y, x + bw, y + h, c, 1);
         text(MONO, U(17), b, x + bw / 2, y + h / 2 - U(9), 1, {0x111111, 0x111111});
@@ -1797,7 +1820,10 @@ int Frontend::prompt_width(int h, const wchar_t* pad_button, const wchar_t* key,
     int wd = 0;
     const Picture* icon = pad_prompts && pad_button ? &pad_icon(pad_button) : nullptr;
     if (icon && icon->w > 0) wd = h * icon->w / icon->h + U(10);
-    else if (icon) wd = std::max(h, measure(MONO, U(17), pad_button) + U(20)) + U(10);
+    else if (icon) {
+        const wchar_t* ps = pad_playstation ? playstation_name(pad_button) : nullptr;
+        wd = std::max(h, measure(MONO, U(17), ps ? ps : pad_button) + U(20)) + U(10);
+    }
     else if (key) wd = std::max(h, measure(MONO, U(17), key) + U(22)) + U(10);
     if (what && *what) wd += measure(ITEM, U(21), what) + U(40);
     return wd;
@@ -2187,6 +2213,20 @@ void Frontend::draw_side_menu(const std::vector<Item>& list) {
                 y += hint_line;
             }
             y += U(10);
+            if (starting) {   // LOADING: a red light going to and fro under its line (as Virtua Cop 2's)
+                const int span = U(600), half = U(60), x0 = ix - span, ly = y + U(8);
+                const double k = 0.5 - 0.5 * std::cos(qpc_seconds() * 2.6);
+                const int cx = x0 + half + int(k * double(span - 2 * half));
+                const int glow = std::max(4, U(14)), core = std::max(1, U(1.6f));
+                for (int lx = cx - half; lx < cx + half; lx++) {
+                    float a = std::min(1.0f, (1.0f - std::fabs(float(lx - cx)) / float(half)) * 3.0f);
+                    for (int dy = -glow; dy <= glow; dy++) {
+                        float d = std::fabs(float(dy)) / float(glow);
+                        blend(lx, ly + dy, SABER, a * 0.55f * std::exp(-d * d * 5.0f));
+                        if (std::abs(dy) <= core) blend(lx, ly + dy, 0xFF6A5A, a);
+                    }
+                }
+            }
         }
     }
 
@@ -2203,8 +2243,9 @@ void Frontend::draw_side_menu(const std::vector<Item>& list) {
     }
     // The keys at the right, each in a keycap (or the gamepad's button), ending at the right edge
     struct Key { const wchar_t *pad, *key, *what; };
-    std::vector<Key> keys = {{L"A", L"ENTER", L"SELECT"}};
-    if (screen_ != Screen::Main) keys.push_back({L"B", L"ESC", L"BACK"});
+    std::vector<Key> keys;
+    if (!starting) keys.push_back({L"A", L"ENTER", L"SELECT"});
+    if (screen_ != Screen::Main || starting) keys.push_back({L"B", L"ESC", L"BACK"});
     int kh = U(36), ky = fy + U(12) - kh / 2, x = w - U(70) + U(40);
     for (const Key& k : keys) x -= prompt_width(kh, k.pad, k.key, k.what);
     for (const Key& k : keys) prompt(x, ky, kh, k.pad, k.key, k.what);
@@ -3074,10 +3115,17 @@ bool Frontend::draw(int w, int h, std::vector<uint32_t>& out) {
         fill(0, 0, w, h, 0x000000, float(1 - k * k * (3 - 2 * k)));
         dirty_ = true;
     };
-    if (starting) {   // PLAY pressed: the logo and a notice only, nothing to choose
-        text(MONO, U(34), L"STARTING...  PLEASE WAIT", w - U(110), int((LOGO_TOP + LOGO_H) * h_) + U(60), 2,
-             {GOLD_TOP, GOLD_BOTTOM, EDGE, U(2)});
-        dirty_ = false;
+    if (starting) {   // LOADING (as Virtua Cop 2's): the main menu's look, LOADING where PLAY was
+        const std::wstring hint = screen_ == Screen::Debug ? L"DEBUG: the game goes on to the practice race"
+                                                           : L"The credit goes in and the game starts: pick your race";
+        const Screen keep_screen = screen_;
+        const int keep = selected_;
+        screen_ = Screen::Main, selected_ = 0;
+        draw_side_menu({{PLAY, L"LOADING", L"", hint}});
+        screen_ = keep_screen, selected_ = keep;
+        hit_.clear();   // (nothing to click)
+        values_.clear();
+        dirty_ = true;   // its light moves: drawn again every refresh
         fade_in();
         return true;
     }

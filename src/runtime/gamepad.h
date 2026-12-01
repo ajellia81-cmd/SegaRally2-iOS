@@ -6,7 +6,7 @@
 //
 // Buttons (positions, so the same on every pad), the car's by default
 // (OPTIONS > CONTROLS changes them, bindings.h):
-//   steering  left stick             accelerator / brake  RT / LT, or A / B
+//   steering  left stick, d-pad      accelerator / brake  RT / LT, or A / B
 //   shifter   RB up, LB down         VIEW CHANGE  Y       hand brake  X
 //   BACK      coin (Share, View, -)  START  start after a coin, else pause (these two always)
 //   menus     d-pad or left stick, A to accept and B to go back (on Nintendo
@@ -30,7 +30,7 @@ struct PadState {
     bool connected = false;
     std::string name;
     bool start = false, back = false;   // pressed since the last poll
-    // The car: left stick x steers (-1..1), RT / LT are the accelerator and
+    // The car: left stick x or the d-pad steers (-1..1), RT / LT are the accelerator and
     // the brake (0..1, A and B too), RB / LB shift up and down (pressed
     // since the last poll), Y is VIEW CHANGE and X the hand brake
     float steer = 0, gas = 0, brake = 0;
@@ -59,6 +59,12 @@ public:
     const PadState& pad(int i) const { return state_[i]; }
     bool changed() { bool c = changed_; changed_ = false; return c; }   // a pad came or went
     std::vector<PadKey> take_keys();
+    // The last pad a button or the stick was used on in the menus (the first
+    // one plugged in until then) prints PlayStation's symbols (cross, circle...):
+    // a DualShock or a DualSense as SDL sees it. Through Steam Input or
+    // DS4Windows it is an Xbox pad to the game: false (OPTIONS > CONTROLS >
+    // BUTTON PROMPTS PLAYSTATION then)
+    bool menu_pad_playstation() const;
     // Vibration, 0..1 per motor, scaled by the settings' strength
     void rumble(int i, float low, float high, int ms);
     // The motors in the triggers (Xbox One / Series pads), 0..1 each, scaled
@@ -77,6 +83,7 @@ private:
         SDL_Gamepad* pad = nullptr;
         uint32_t id = 0;
         bool nintendo = false;   // A on the right: accept and back swap
+        bool playstation = false;   // cross, circle, square, triangle on its buttons
         bool trigger_motors = false;   // SDL can drive motors in its triggers
         bool buttons[32] = {}, left_trigger = false, right_trigger = false;
         bool menu_held[32] = {};   // held when the menu closed: nothing in the game until let go (gamepad.cpp)
@@ -86,6 +93,8 @@ private:
         int dir = -1;
         double next_repeat = 0;
         int stick_dir = 0;   // the stick's left / right for SELECT CAR (gamepad.cpp)
+        float button_steer = 0;   // the steering from its buttons (the d-pad), turned over time
+        double steer_at = 0;      // ... last worked out (seconds)
     };
     void open(uint32_t id);
     void close(uint32_t id);
@@ -96,4 +105,5 @@ private:
     PadState state_[MAX];
     std::vector<PadKey> keys_;
     int rumble_ = 2;
+    int menu_pad_ = -1;   // menu_pad_playstation()'s pad (a slot, -1: none yet)
 };

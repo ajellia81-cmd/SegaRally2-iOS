@@ -11,6 +11,24 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[47] 1 December 2026
+- Ray tracing: available again on NVIDIA RTX 20 and AMD RX 6000 cards.
+
+[46] 28 November 2026
+- Widescreen: cars and scenery now keep the arcade cabinet's proportions (about 3% wider than before).
+
+[45] 27 November 2026
+- Gamepad: steer with the D-pad too (OPTIONS > CONTROLS to change it).
+
+[44] 26 November 2026
+- Cars: improved lighting.
+
+[43] 26 November 2026
+- Menus: PlayStation button icons for DualShock / DualSense pads, which should be picked automatically (OPTIONS > CONTROLS > BUTTON PROMPTS: AUTO / XBOX / PLAYSTATION).
+
+[42] 26 November 2026
+- PLAY now shows a LOADING screen while the game gets ready. Esc, or B / BACK on the pad, goes back to the main menu while it loads, and the next PLAY then starts at once.
+
 [41] 25 November 2026
 - Cars: they now darken in the shade of trees and scenery, and sun shadows fall across the bodywork (GRAPHICS > LIGHTING: CAR LIGHT PROBES / CAR SHADOWS, off in ARCADE ORIGINAL).
 - CONTROLS: choose your own keys and gamepad buttons for the car (OPTIONS > CONTROLS > CAR CONTROLS).

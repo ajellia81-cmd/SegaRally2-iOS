@@ -22,10 +22,10 @@ struct ActInfo {
     const char* key;     // in controls.ini
     const char* label;   // the row
     const char* glyph;   // the window's picture: GAS / BRAKE the pedal, HAND the hand brake, else on a button
-    bool on_pad;         // a gamepad steers with its stick: no rows for the steering
+    bool on_pad;         // a row on the gamepad too (all of them: the stick steers as well, whatever is set)
 };
 const ActInfo ACT[ACT_COUNT] = {
-    {"steer_left", "STEER LEFT", "<", false},  {"steer_right", "STEER RIGHT", ">", false},
+    {"steer_left", "STEER LEFT", "<", true},   {"steer_right", "STEER RIGHT", ">", true},
     {"accelerator", "ACCELERATOR", "GAS", true}, {"brake", "BRAKE", "BRAKE", true},
     {"shift_up", "SHIFT UP", "+", true},       {"shift_down", "SHIFT DOWN", "-", true},
     {"hand_brake", "HAND BRAKE", "HAND", true}, {"view", "VIEW CHANGE", "VIEW", true}};
@@ -33,7 +33,7 @@ const ActInfo ACT[ACT_COUNT] = {
 const int KEY_DEFAULT[ACT_COUNT][BIND_SLOTS] = {{VK_LEFT, -1}, {VK_RIGHT, -1}, {VK_UP, -1},    {VK_DOWN, -1},
                                                 {'A', -1},     {'Z', -1},      {VK_SPACE, -1}, {'V', -1}};
 const int PAD_DEFAULT[ACT_COUNT][BIND_SLOTS] = {
-    {-1, -1}, {-1, -1}, {PAD_RT, SDL_GAMEPAD_BUTTON_SOUTH}, {PAD_LT, SDL_GAMEPAD_BUTTON_EAST},
+    {SDL_GAMEPAD_BUTTON_DPAD_LEFT, -1}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, -1}, {PAD_RT, SDL_GAMEPAD_BUTTON_SOUTH}, {PAD_LT, SDL_GAMEPAD_BUTTON_EAST},
     {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, -1}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, -1},
     {SDL_GAMEPAD_BUTTON_WEST, -1}, {SDL_GAMEPAD_BUTTON_NORTH, -1}};
 
@@ -58,6 +58,7 @@ struct Layout {
 Layout g_lay;
 bool g_loaded = false;
 uint64_t g_pad_held = 0;
+bool g_playstation = false;   // the buttons' names as on a PlayStation pad (bind_set_playstation)
 bool g_device_toggle = false;   // DEVICE chosen: bind_shows_pad shows the other one
 
 // ---- Names: controls.ini's, and the rows' ----
@@ -117,8 +118,25 @@ std::string key_label(int vk) {
     return n.rfind("0x", 0) == 0 ? "KEY " + n : n;
 }
 
-// The gamepad's: as on an Xbox pad (the buttons are positions, the same on every pad)
-std::string pad_label(int b) {
+// The gamepad's: as on an Xbox pad, or as on a PlayStation pad (the buttons
+// are positions, the same on every pad)
+std::string pad_label(int b, bool playstation) {
+    if (playstation) {
+        switch (b) {
+        case PAD_LT: return "L2";
+        case PAD_RT: return "R2";
+        case SDL_GAMEPAD_BUTTON_SOUTH: return "CROSS";
+        case SDL_GAMEPAD_BUTTON_EAST: return "CIRCLE";
+        case SDL_GAMEPAD_BUTTON_WEST: return "SQUARE";
+        case SDL_GAMEPAD_BUTTON_NORTH: return "TRIANGLE";
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return "L1";
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return "R1";
+        case SDL_GAMEPAD_BUTTON_LEFT_STICK: return "L3";
+        case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return "R3";
+        case SDL_GAMEPAD_BUTTON_MISC1: return "MIC";   // (a DualSense's; a DualShock 4 has none)
+        default: break;   // the d-pad, the paddles, the touchpad: as below
+        }
+    }
     switch (b) {
     case PAD_LT: return "LT";
     case PAD_RT: return "RT";
@@ -143,6 +161,7 @@ std::string pad_label(int b) {
     default: return "BUTTON " + std::to_string(b);
     }
 }
+std::string pad_label(int b) { return pad_label(b, g_playstation); }
 
 // controls.ini's: SDL's names (a, rightshoulder, lefttrigger...)
 std::string pad_ini_name(int b) {
@@ -158,10 +177,12 @@ int pad_from_ini(const std::string& s) {
     if (a == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) return PAD_RT;
     SDL_GamepadButton b = SDL_GetGamepadButtonFromString(s.c_str());
     if (b != SDL_GAMEPAD_BUTTON_INVALID) return int(b);
-    for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)   // (the rows' names too: RB, LT...)
-        if (_stricmp(pad_label(i).c_str(), s.c_str()) == 0) return i;
-    if (_stricmp(s.c_str(), "LT") == 0) return PAD_LT;
-    if (_stricmp(s.c_str(), "RT") == 0) return PAD_RT;
+    for (int ps = 0; ps < 2; ps++) {   // (the rows' names too: RB, LT... or R1, L2...)
+        for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)
+            if (_stricmp(pad_label(i, ps != 0).c_str(), s.c_str()) == 0) return i;
+        if (_stricmp(s.c_str(), pad_label(PAD_LT, ps != 0).c_str()) == 0) return PAD_LT;
+        if (_stricmp(s.c_str(), pad_label(PAD_RT, ps != 0).c_str()) == 0) return PAD_RT;
+    }
     return -1;
 }
 
@@ -237,7 +258,7 @@ void save() {
             "; Kept for the game whatever is here: the menus' keys, Esc (pause), 5 / 1 (coin,\n"
             "; start; 6 / 2 the second player's), F2 / F3 (test, service), F9, F11 and F12;\n"
             "; on a gamepad BACK (coin), START (pause) and the guide button. The gamepads\n"
-            "; steer with the left stick. Steering wheels: OPTIONS > WHEEL (wheel.ini).\n"
+            "; steer with the left stick too. Steering wheels: OPTIONS > WHEEL (wheel.ini).\n"
             "\n[keyboard]\n");
     for (int a = 0; a < ACT_COUNT; a++) fprintf(f, "%s = %s\n", ACT[a].key, names(g_lay.key[a], false, ", ", false).c_str());
     fprintf(f, "\n; gamepad names: a b x y leftshoulder rightshoulder lefttrigger righttrigger\n"
@@ -260,7 +281,7 @@ double now_s() {
     return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
 
-// The rows' actions: the keyboard's all, the gamepad's without the steering
+// The rows' actions (on_pad: the gamepad's)
 std::vector<int> acts(bool pad) {
     std::vector<int> v;
     for (int a = 0; a < ACT_COUNT; a++)
@@ -388,7 +409,7 @@ std::vector<WheelRow> bind_rows(bool pad) {
         bool any = in[0] >= 0 || in[1] >= 0;
         r.value = any ? names(in, pad, " / ", true) : "NONE";
         r.hint = std::string(any ? "" : "Not set. ") + "Choose it and press the " + (pad ? "button or trigger" : "key") +
-                 " you want for it" + (any ? pad ? "; Y clears it" : "; Delete clears it" : "") +
+                 " you want for it" + (any ? pad ? "; " + pad_label(SDL_GAMEPAD_BUTTON_NORTH) + " clears it" : "; Delete clears it" : "") +
                  ". One taken from another action leaves it there; if that one is left with nothing they swap";
         if (pad && (a == ACT_GAS || a == ACT_BRAKE))
             r.hint += ". A trigger gives the pedal's travel, a button all of it";
@@ -400,10 +421,14 @@ std::vector<WheelRow> bind_rows(bool pad) {
     reset.group = group;
     reset.label = "RESET TO DEFAULTS";
     reset.value = is_default(pad) ? "DEFAULT" : "CHANGED";
-    reset.hint = pad ? "Choose it to put back the original buttons: RT / A accelerate, LT / B brake, RB / LB shift, "
-                       "X the hand brake, Y VIEW CHANGE"
-                     : "Choose it to put back the original keys: the arrows steer, accelerate and brake, A / Z shift, "
-                       "Space the hand brake, V VIEW CHANGE";
+    reset.hint = pad ? "Choose it to put back the original buttons: " + pad_label(SDL_GAMEPAD_BUTTON_DPAD_LEFT) + " / " +
+                           pad_label(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) + " steer, " + pad_label(PAD_RT) + " / " +
+                           pad_label(SDL_GAMEPAD_BUTTON_SOUTH) + " accelerate, " + pad_label(PAD_LT) + " / " +
+                           pad_label(SDL_GAMEPAD_BUTTON_EAST) + " brake, " + pad_label(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) + " / " +
+                           pad_label(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) + " shift, " + pad_label(SDL_GAMEPAD_BUTTON_WEST) +
+                           " the hand brake, " + pad_label(SDL_GAMEPAD_BUTTON_NORTH) + " VIEW CHANGE"
+                     : std::string("Choose it to put back the original keys: the arrows steer, accelerate and brake, A / Z shift, "
+                                   "Space the hand brake, V VIEW CHANGE");
     rows.push_back(reset);
     return rows;
 }
@@ -445,6 +470,7 @@ bool bind_listening() {
 }
 bool bind_listening_pad() { return bind_listening() && g_l.pad; }
 void bind_listen_cancel() { g_l = Listen{}; }
+void bind_set_playstation(bool on) { g_playstation = on; }
 void bind_take_key(int vk) {
     if (g_l.on && !g_l.pad) take(vk);
 }
@@ -468,7 +494,8 @@ WheelPrompt bind_prompt() {
     const int* in = pad ? lay().pad[g_l.act] : lay().key[g_l.act];
     std::string now = in[0] >= 0 || in[1] >= 0 ? names(in, pad, " / ", true) : "NONE";
     p.hint = "Now: " + now + ".  " +
-             (pad ? std::string("Any button or trigger. START or BACK cancels: they stay the pause and the coin")
+             (pad ? std::string(g_playstation ? "Any button or trigger. OPTIONS or SHARE cancels: they stay the pause and the coin"
+                                              : "Any button or trigger. START or BACK cancels: they stay the pause and the coin")
                   : std::string("Esc cancels. Esc, 1, 2, 5, 6, F2, F3, F9, F11 and F12 stay the game's"));
     p.moving = !g_l.reject.empty() ? g_l.reject : pad ? "WAITING FOR A BUTTON..." : "WAITING FOR A KEY...";
     p.cancel_button = pad ? "MENU" : "";
