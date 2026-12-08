@@ -21,8 +21,11 @@
 #include <vector>
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <mutex>
 
+#include "disk_writer.h"
 #include "eeprom.h"
 #include "inputs.h"
 #include "wheel.h"
@@ -345,6 +348,66 @@ static uint8_t security_read(uint32_t a) {
     return 0xFF;
 }
 
+// Backup RAM: the board's battery-backed RAM at 0xFE0C0000 (0xF00C0000 here,
+// with a second copy at 0xFE0D0000). The game keeps its records there (the
+// RANKING tables, the race HUD's TOP 3, the best laps and their names;
+// docs/game_ram.md) and reads them back at power on (fn_00076E14). Kept in
+// save/backup.bin from one launch to the next: loaded before the game starts,
+// written once the game has left it alone for a second (or after a minute of
+// writes) and at exit, from the disk writer's thread
+constexpr uint32_t BACKUP_BASE = 0xF00C0000, BACKUP_SIZE = 0x20000;
+std::string g_backup_path;          // empty: not kept (test runs, --replay)
+std::atomic<bool> g_backup_dirty{false};
+uint64_t g_backup_last_write = 0, g_backup_first_write = 0;   // frames, game thread
+
+void backup_ram_write() {
+    g_backup_dirty = false;
+    std::string data(BACKUP_SIZE, '\0');
+    for (uint32_t off = 0; off < BACKUP_SIZE; off += 0x10000) {
+        auto it = g_dev.find((BACKUP_BASE + off) >> 16);
+        if (it != g_dev.end()) memcpy(&data[off], it->second.data(), 0x10000);
+    }
+    disk_replace(g_backup_path, std::move(data));
+}
+
+// Game thread, every vblank
+void backup_ram_frame() {
+    if (g_backup_dirty && (g_frame - g_backup_last_write >= 60 || g_frame - g_backup_first_write >= 3600))
+        backup_ram_write();
+}
+
+// Every byte the game writes to a device (dev_write8)
+void backup_ram_wrote(uint32_t a) {
+    if (a - BACKUP_BASE >= BACKUP_SIZE || g_backup_path.empty()) return;
+    if (!g_backup_dirty) g_backup_first_write = g_frame;
+    g_backup_last_write = g_frame;
+    g_backup_dirty = true;
+}
+
+}  // namespace (backup_ram_load and backup_ram_save are called from app.cpp)
+
+void backup_ram_load(const std::string& path) {
+    g_backup_path = path;
+    std::vector<uint8_t> buf(BACKUP_SIZE);
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return;   // first launch: the game sets up its defaults
+    size_t n = fread(buf.data(), 1, buf.size(), f);
+    fclose(f);
+    if (n != BACKUP_SIZE) {
+        printf("[backup] %s is not a backup RAM image, not loaded\n", path.c_str());
+        return;
+    }
+    for (uint32_t off = 0; off < BACKUP_SIZE; off += 0x10000) memcpy(dev_ptr(BACKUP_BASE + off), &buf[off], 0x10000);
+    printf("[backup] records loaded from %s\n", path.c_str());
+}
+
+// At exit, with the game thread parked (or from the game thread itself)
+void backup_ram_save() {
+    if (g_backup_dirty && !g_backup_path.empty()) backup_ram_write();
+}
+
+namespace {
+
 uint8_t dev_read8(uint32_t a) {
     a = io_addr(a);
     if ((a >> 8) == 0xF01A00) return security_read(a);
@@ -431,6 +494,7 @@ void dev_write8(uint32_t a, uint8_t v) {
         if (!(v & 0x20)) g_irq_state &= ~0x40;
     }
     if (a == 0xF0040000) g_eeprom.write_pins(v);
+    backup_ram_wrote(a);
     if (a == 0xF004003C) g_adc_channel = v & 7;
     *dev_ptr(a) = v;
     if (a == 0xF0C00CFF)
@@ -987,7 +1051,27 @@ void video_snapshot() {
 
 double g_wait_seconds = 0;   // time spent waiting since the last frame event (game thread only)
 
-// Keeps the game at the original speed (vblank at FRAME_HZ)
+}  // namespace
+
+// SYNC TO MONITOR (runtime.h): the refreshes app.cpp counts, and the next one
+// the game waits for while g_sync_monitor is set
+std::atomic<bool> g_sync_monitor{false};
+static std::mutex g_refresh_mutex;
+static std::condition_variable g_refresh_cv;
+static uint64_t g_refreshes = 0;
+
+void game_refresh_tick() {
+    {
+        std::lock_guard<std::mutex> lock(g_refresh_mutex);
+        g_refreshes++;
+    }
+    g_refresh_cv.notify_one();
+}
+
+namespace {
+
+// Keeps the game at the original speed (vblank at FRAME_HZ); with SYNC TO
+// MONITOR, one frame per refresh of the monitor instead
 void pace_frame() {
     double wait_from = qpc_seconds();
     struct Done {   // whichever way pace_frame returns, the wait is counted
@@ -995,6 +1079,26 @@ void pace_frame() {
         ~Done() { g_wait_seconds += qpc_seconds() - from; }
     } done{wait_from};
     LARGE_INTEGER now;
+    static uint64_t refresh_used = 0;   // the refresh the last frame went with
+    {
+        std::unique_lock<std::mutex> lock(g_refresh_mutex);
+        if (g_sync_monitor) {
+            // The next refresh, or on by the clock after two missed (a window being
+            // dragged, a stage loading: the game goes on as before). Refreshes that
+            // went by while the game was busy are not caught up
+            bool refreshed = g_refresh_cv.wait_for(lock, std::chrono::milliseconds(35),
+                                                   [] { return g_refreshes > refresh_used || !g_sync_monitor || g_quit; });
+            refresh_used = g_refreshes;
+            if (refreshed && g_sync_monitor) {
+                lock.unlock();
+                // The own clock follows, to go back to it (SYNC off, focus lost) without catching up
+                QueryPerformanceCounter(&now);
+                g_start_time.QuadPart = now.QuadPart - LONGLONG(double(g_frame) / FRAME_HZ * double(g_qpf.QuadPart));
+                return;
+            }
+        }
+        refresh_used = g_refreshes;
+    }
     QueryPerformanceCounter(&now);
     double target = double(g_frame) / FRAME_HZ;
     double elapsed = double(now.QuadPart - g_start_time.QuadPart) / double(g_qpf.QuadPart);
@@ -1024,6 +1128,7 @@ ULONGLONG g_boot_ms = GetTickCount64();
 // Exit from the game thread itself: nothing else pushes audio, so it is
 // stopped here before the process goes away
 [[noreturn]] void exit_from_game_thread(int code) {
+    backup_ram_save();
     stats_save();   // runs that end here (--frames, --headless) keep what they counted
     fflush(stdout);
     g_audio.stop();
@@ -1455,6 +1560,7 @@ void rt_event(Ctx& c) {
                     printf("[select] name entry %s (frame %llu)\n", name ? "on" : "off", (unsigned long long)g_frame);
             }
             stats_frame();
+            backup_ram_frame();
             telemetry_frame(g_opt.telemetry, g_opt.telemetry_format, g_opt.telemetry_port);
             // The course of the race being run (round = course id + 6 x kind: championship,
             // practice, attract; docs/game_ram.md): 5 is SWEDISH, the Snowy course

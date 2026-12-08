@@ -148,7 +148,7 @@ void Frontend::shutdown() {
 
 // ---- Menu contents and navigation ----
 
-const wchar_t* const Frontend::TAB_NAMES[Frontend::TAB_COUNT] = {L"EXPERIENCE", L"DISPLAY", L"GRAPHICS", L"AUDIO", L"CONTROLS", L"WHEEL"};
+const wchar_t* const Frontend::TAB_NAMES[Frontend::TAB_COUNT] = {L"EXPERIENCE", L"DISPLAY", L"GRAPHICS", L"AUDIO", L"CONTROLS", L"WHEEL", L"GAME"};
 
 // Every settings option: its tab, within the tab the order shown, and the
 // heading of each group of rows (on its first one). This is the one place to
@@ -172,12 +172,12 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
     {OPT_CONNECTED, CONTROLS_TAB, L"DEVICES"},
     {OPT_BIND, CONTROLS_TAB, L"KEYS"},
     {OPT_VIBRATION, CONTROLS_TAB, L"GAMEPAD"}, {OPT_PROMPTS, CONTROLS_TAB},
+    {OPT_STICK_DEAD, CONTROLS_TAB, L"STICK AND TRIGGERS"}, {OPT_STEER_SENS, CONTROLS_TAB}, {OPT_TRIGGER_DEAD, CONTROLS_TAB}, {OPT_TRIGGER_SENS, CONTROLS_TAB},
     {OPT_WHEEL, WHEEL_TAB, L"CONTROLS"},
 #else
     {OPT_EXPERIENCE, EXPERIENCE_TAB, L"EDITION"}, {OPT_ARCADE_ASPECT, EXPERIENCE_TAB},
-    {OPT_TELEMETRY, EXPERIENCE_TAB, L"EXPERIMENTAL"}, {OPT_TELEMETRY_FORMAT, EXPERIENCE_TAB},
     {OPT_DISPLAY, DISPLAY_TAB, L"SCREEN"}, {OPT_RESOLUTION, DISPLAY_TAB}, {OPT_ASPECT, DISPLAY_TAB}, {OPT_HUD_AREA, DISPLAY_TAB}, {OPT_SCALE, DISPLAY_TAB}, {OPT_MOTION, DISPLAY_TAB},
-    {OPT_VSYNC, DISPLAY_TAB}, {OPT_MAXFPS, DISPLAY_TAB}, {OPT_BGFPS, DISPLAY_TAB}, {OPT_AA, DISPLAY_TAB},
+    {OPT_VSYNC, DISPLAY_TAB}, {OPT_SYNC_MONITOR, DISPLAY_TAB}, {OPT_MAXFPS, DISPLAY_TAB}, {OPT_BGFPS, DISPLAY_TAB}, {OPT_AA, DISPLAY_TAB},
     {OPT_SAT, DISPLAY_TAB, L"PICTURE"}, {OPT_GAMMA, DISPLAY_TAB}, {OPT_SHARPEN, DISPLAY_TAB},
     {OPT_SUN, LIGHTING_TAB, L"LIGHTING"}, {OPT_SHADOWS, LIGHTING_TAB}, {OPT_CAR_PROBES, LIGHTING_TAB}, {OPT_CAR_SHADOWS, LIGHTING_TAB}, {OPT_HDR, LIGHTING_TAB}, {OPT_AO, LIGHTING_TAB},
     {OPT_BLOOM, LIGHTING_TAB}, {OPT_HAZE, LIGHTING_TAB},
@@ -189,14 +189,16 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
     {OPT_CONNECTED, CONTROLS_TAB, L"DEVICES"},
     {OPT_BIND, CONTROLS_TAB, L"KEYS"},   // (its heading: bind_lines' group, KEYBOARD KEYS or GAMEPAD BUTTONS)
     {OPT_VIBRATION, CONTROLS_TAB, L"GAMEPAD"}, {OPT_TRIGGERS, CONTROLS_TAB}, {OPT_PROMPTS, CONTROLS_TAB},
+    {OPT_STICK_DEAD, CONTROLS_TAB, L"STICK AND TRIGGERS"}, {OPT_STEER_SENS, CONTROLS_TAB}, {OPT_TRIGGER_DEAD, CONTROLS_TAB}, {OPT_TRIGGER_SENS, CONTROLS_TAB},
     {OPT_WHEEL, WHEEL_TAB, L"CONTROLS"},   // (its headings: each wheel_lines row's group)
+    {OPT_TELEMETRY, GAME_TAB, L"TELEMETRY"}, {OPT_TELEMETRY_FORMAT, GAME_TAB},
 #endif
 };   // (DIFFICULTY: in PLAY > ARCADE CLASSIC's race set-up)
 
 // Under each section's name in the column at the left
 static const wchar_t* const TAB_ABOUT[] = {L"PC edition or the arcade as it was", L"Screen, smoothing, picture",
                                            L"Lighting, ray tracing, arcade art", L"Volume, speakers, sound", L"Devices, keys and buttons, vibration",
-                                           L"Controls, force feedback, rotation"};
+                                           L"Controls, force feedback, rotation", L"Telemetry for rigs and haptics"};
 
 const wchar_t* Frontend::group_of(Id id) {
     for (const OptionTab& o : OPTION_TABS)
@@ -313,6 +315,7 @@ std::vector<Frontend::Item> Frontend::items() const {
             L"Shadows from a shadow map and occlusion from the depth, as without ray tracing",
             L"Sun shadows traced through the world: every car and tree, soft with distance",
             L"Also the ambient occlusion: corners and the ground under things, even off screen"};
+        auto pct = [](float share) { return std::to_wstring(int(std::lround(share * 100.0f))) + L"%"; };   // 0..1 as "63%"
         // The pads and the wheel the game sees (app.cpp fills `gamepads`): the
         // row's value, cut to fit, and the whole list as its hint
         std::wstring connected = gamepads.empty() ? L"NONE" : gamepads;
@@ -373,14 +376,16 @@ std::vector<Frontend::Item> Frontend::items() const {
                  settings.max_fps < 0    ? std::wstring(L"UNLIMITED")
                  : settings.max_fps == 0 ? L"MONITOR (" + std::to_wstring(refresh_hz) + L")"
                                          : std::to_wstring(settings.max_fps),
-                 !settings.smooth ? std::wstring(L"With MOTION ORIGINAL the game's own 57.5 frames are shown: nothing to set")
+                 !settings.smooth || settings.sync_monitor ? std::wstring(L"With MOTION ORIGINAL the game's own 57.5 frames are shown: nothing to set")
                  : settings.vsync ? std::wstring(L"Pictures a second at most; with VSYNC in whole refreshes (60 on a 120 Hz monitor: every other one).  Lower: less work for the GPU")
                                   : std::wstring(L"Pictures a second at most (UNLIMITED: as many as the GPU can).  Any number can go in settings.ini, e.g. max_fps = 117 for G-SYNC"),
-                 settings.smooth},
+                 settings.smooth && !settings.sync_monitor},
                 {OPT_BGFPS, L"BACKGROUND FPS", on_off(settings.background_fps),
                  L"On: 30 pictures a second at most while another window has the focus"},
-                {OPT_MOTION, L"MOTION", settings.smooth ? L"SMOOTH" : L"ORIGINAL",
-                 L"Smooth: the 3D is also drawn between the game's 57.5 frames, at your monitor's refresh rate"},
+                {OPT_MOTION, L"MOTION", settings.smooth && !settings.sync_monitor ? L"SMOOTH" : L"ORIGINAL",
+                 settings.sync_monitor ? L"ORIGINAL while SYNC TO MONITOR is on"
+                                       : L"Smooth: the 3D is also drawn between the game's 57.5 frames, at your monitor's refresh rate",
+                 !settings.sync_monitor},
                 {OPT_VOLUME, L"EFFECTS", std::to_wstring(settings.volume), L"Volume of the sound effects and voices"},
                 {OPT_MUSIC, L"MUSIC", std::to_wstring(settings.music), L"Volume of the music"},
                 {OPT_MENU_MUSIC, L"MENU MUSIC", on_off(settings.menu_music),
@@ -437,6 +442,10 @@ std::vector<Frontend::Item> Frontend::items() const {
                      ? L"Open Game Standards Telemetry (speed, RPM, gear, pose, G-forces, crashes) for rigs and haptics that read it, by UDP multicast on port 40123"
                      : L"Sends the car's speed, RPM, gear and G-forces to SimHub or motion rig software on this PC "
                        L"(UDP port " + std::to_wstring(settings.telemetry_port) + L", DiRT Rally format). Not tested on a real rig yet"},
+                {OPT_SYNC_MONITOR, L"SYNC TO MONITOR", on_off(settings.sync_monitor),
+                 !settings.sync_monitor ? std::wstring(L"For a monitor set to about 57.5 Hz: one game frame per refresh, as emulators synced to it do. MOTION goes to ORIGINAL")
+                 : sync_locked          ? std::wstring(L"On: one game frame per refresh of your monitor (MOTION ORIGINAL, VSYNC ON)")
+                                        : L"Waiting for a 57-58 Hz display mode with VSYNC ON (now " + std::to_wstring(refresh_hz) + L" Hz): the game keeps its own clock"},
                 {OPT_HUD, L"HD HUD", on_off(settings.hd_hud),
                  settings.hd_hud ? L"Redrawn HUD: sharp fonts, rev counters, gear box and co-driver signs"
                                  : L"The arcade's original pixel HUD and screens"},
@@ -452,6 +461,18 @@ std::vector<Frontend::Item> Frontend::items() const {
                 {OPT_TRIGGERS, L"TRIGGER RUMBLE", settings.trigger_rumble ? std::to_wstring(settings.trigger_rumble) + L"%" : std::wstring(L"OFF"),
                  L"Xbox One / Series pads: the brake trigger trembles as you slow down, the accelerator as the wheels spin, "
                  L"both over bumps (a share of VIBRATION)"},
+                {OPT_STICK_DEAD, L"STICK DEAD ZONE", std::to_wstring(settings.stick_dead) + L"%",
+                 L"How far the left stick moves before the car steers. Raise it if the car steers by itself "
+                 L"(a worn stick drifting). Default 4%"},
+                {OPT_STEER_SENS, L"STEERING SENSITIVITY", std::to_wstring(settings.steer_sens) + L"%",
+                 L"The stick turns the front wheels all the way at " + pct(steer_full_at(settings.stick_dead, settings.steer_sens)) +
+                     L" of its travel. Lower: finer and slower, 60% at the stick's edge. Higher: quicker. Default 100%"},
+                {OPT_TRIGGER_DEAD, L"TRIGGER DEAD ZONE", std::to_wstring(settings.trigger_dead) + L"%",
+                 L"How far a trigger goes before the accelerator or the brake does anything. Default 19%, "
+                 L"where the game's own pedals start"},
+                {OPT_TRIGGER_SENS, L"TRIGGER SENSITIVITY", std::to_wstring(settings.trigger_sens) + L"%",
+                 L"A trigger gives the whole accelerator or brake at " + pct(trigger_full_at(settings.trigger_dead, settings.trigger_sens)) +
+                     L" of its pull. Lower: more travel, 50% at the end of it. Higher: sooner. Default 100%"},
                 {OPT_PROMPTS, L"BUTTON PROMPTS", PROMPT_STYLES[std::clamp(settings.button_prompts, 0, 2)],
                  L"The gamepad's buttons in the menus. AUTO: a DualShock or DualSense shows its own, other pads the Xbox ones. "
                  L"Through Steam Input or DS4Windows a PlayStation pad looks like an Xbox one: choose PLAYSTATION"}};
@@ -654,7 +675,7 @@ void Frontend::activate(const Item& it, int dir) {
     }
     case OPT_BGFPS: settings.background_fps = !settings.background_fps; push(Action::SettingsChanged); break;
     case OPT_MAXFPS: {
-        if (!settings.smooth) break;
+        if (!settings.smooth || settings.sync_monitor) break;
         static const int STEPS[] = {0, 30, 60, 90, 120, 144, 165, 240, -1};   // MONITOR first, UNLIMITED last
         int n = int(std::size(STEPS)), i = -1;
         for (int k = 0; k < n; k++)
@@ -727,7 +748,12 @@ void Frontend::activate(const Item& it, int dir) {
     case OPT_SHARPEN: settings.sharpen = !settings.sharpen; push(Action::SettingsChanged); break;
     case OPT_HUD: settings.hd_hud = !settings.hd_hud; push(Action::SettingsChanged); break;
     case OPT_LIVERIES: settings.hd_liveries = !settings.hd_liveries; push(Action::SettingsChanged); break;
-    case OPT_MOTION: settings.smooth = !settings.smooth; push(Action::SettingsChanged); break;
+    case OPT_MOTION:
+        if (settings.sync_monitor) break;   // (ORIGINAL while SYNC TO MONITOR is on)
+        settings.smooth = !settings.smooth;
+        push(Action::SettingsChanged);
+        break;
+    case OPT_SYNC_MONITOR: settings.sync_monitor = !settings.sync_monitor; push(Action::SettingsChanged); break;
     case OPT_CONNECTED: break;   // shows what is plugged in, nothing to change
     case OPT_WHEEL: wheel_row = it.index; wheel_dir = dir; push(Action::WheelRow); break;
     case OPT_BIND: bind_row = it.index; push(Action::BindRow); break;
@@ -736,6 +762,22 @@ void Frontend::activate(const Item& it, int dir) {
     case OPT_TRIGGERS:   // 0..100 % in steps of 10; a click past the top starts again from OFF
         settings.trigger_rumble = dir > 0 && settings.trigger_rumble >= 100 && wrap_
                                       ? 0 : std::clamp(settings.trigger_rumble + 10 * dir, 0, 100);
+        push(Action::SettingsChanged);
+        break;
+    case OPT_STICK_DEAD:   // 0..30 % in steps of 1; a click past the top starts again from 0
+        settings.stick_dead = dir > 0 && settings.stick_dead >= 30 && wrap_ ? 0 : std::clamp(settings.stick_dead + dir, 0, 30);
+        push(Action::SettingsChanged);
+        break;
+    case OPT_TRIGGER_DEAD:   // 0..40 %
+        settings.trigger_dead = dir > 0 && settings.trigger_dead >= 40 && wrap_ ? 0 : std::clamp(settings.trigger_dead + dir, 0, 40);
+        push(Action::SettingsChanged);
+        break;
+    case OPT_STEER_SENS:   // 60..150 % in steps of 10
+        settings.steer_sens = dir > 0 && settings.steer_sens >= 150 && wrap_ ? 60 : std::clamp(settings.steer_sens + 10 * dir, 60, 150);
+        push(Action::SettingsChanged);
+        break;
+    case OPT_TRIGGER_SENS:   // 50..150 %
+        settings.trigger_sens = dir > 0 && settings.trigger_sens >= 150 && wrap_ ? 50 : std::clamp(settings.trigger_sens + 10 * dir, 50, 150);
         push(Action::SettingsChanged);
         break;
     case OPT_SAT:   // 0..200 % in steps of 10; a click past the top starts again from the bottom
@@ -1316,6 +1358,7 @@ bool Frontend::first_value(Id id) {
     case OPT_ARCADE_ASPECT: arcade_side().aspect = 0; break;
     case OPT_TELEMETRY: s.telemetry = true; break;
     case OPT_TELEMETRY_FORMAT: s.telemetry_format = 0; break;
+    case OPT_SYNC_MONITOR: s.sync_monitor = false; break;
     case OPT_DISPLAY: s.display_mode = 0; s.fullscreen = false; break;
     case OPT_ASPECT: s.aspect = 0; break;
     case OPT_HUD_AREA: s.hud_43 = false; break;
@@ -1351,6 +1394,10 @@ bool Frontend::first_value(Id id) {
     case OPT_LIVERIES: s.hd_liveries = true; break;
     case OPT_VIBRATION: s.vibration = 0; break;
     case OPT_TRIGGERS: s.trigger_rumble = 0; break;
+    case OPT_STICK_DEAD: s.stick_dead = 0; break;
+    case OPT_STEER_SENS: s.steer_sens = 60; break;
+    case OPT_TRIGGER_DEAD: s.trigger_dead = 0; break;
+    case OPT_TRIGGER_SENS: s.trigger_sens = 50; break;
     case OPT_PROMPTS: s.button_prompts = 0; break;
     default: return false;
     }
@@ -2789,7 +2836,7 @@ void Frontend::draw_options_page(const std::vector<Item>& list, bool over_game) 
     const int w = w_, h = h_, n = int(list.size());
     const int n_opts = n - 2;   // list: the sections, the options of the open one, BACK
     const bool rec = screen_ == Screen::Records;   // the records: their sections and rows, nothing to change
-    const int tabs = rec ? RECORD_TAB_COUNT : TAB_COUNT;
+    const int tabs = tab_count();
     auto tab_label = [&](int t) { return rec ? RECORD_TAB_NAMES[t] : TAB_NAMES[t]; };
     auto tab_about = [&](int t) { return rec ? RECORD_TAB_ABOUT[t] : TAB_ABOUT[t]; };
     // The page darkens what is behind it: the blurred backdrop, or the paused game
@@ -2946,6 +2993,30 @@ void Frontend::draw_options_page(const std::vector<Item>& list, bool over_game) 
                 } else {
                     fill(mx0, cy - mh / 2, mx0 + int(float(mw) * std::clamp(wl.live, 0.0f, 1.0f)), cy + mh / 2, 0x4CC264, 1);
                 }
+            }
+        }
+        if (pad_live.on && it.id >= OPT_STICK_DEAD && it.id <= OPT_TRIGGER_SENS) {
+            // STICK AND TRIGGERS: the stick from the middle, or the further pressed trigger, as it is now,
+            // with thin marks where the dead zone ends and where the whole lock / pedal is
+            bool stick = it.id == OPT_STICK_DEAD || it.id == OPT_STEER_SENS;
+            int mx0 = rows_x0 + std::max(lw + U(18), U(300)), mw = U(110), mh = U(8);
+            float dead = float(stick ? settings.stick_dead : settings.trigger_dead) / 100.0f;
+            float full = stick ? steer_full_at(settings.stick_dead, settings.steer_sens) : trigger_full_at(settings.trigger_dead, settings.trigger_sens);
+            fill(mx0, cy - mh / 2, mx0 + mw, cy + mh / 2, 0x2A3240, 1);
+            auto mark = [&](float at) {   // 0..1 along the bar
+                int x = mx0 + int(float(mw) * std::clamp(at, 0.0f, 1.0f));
+                fill(x, cy - mh, x + std::max(1, U(2)), cy + mh, PAGE_DIM, 1);
+            };
+            if (stick) {
+                int mid = mx0 + mw / 2, at = mid + int(float(mw / 2) * std::clamp(pad_live.stick, -1.0f, 1.0f));
+                bool past = std::fabs(pad_live.stick) >= dead;
+                fill(std::min(mid, at), cy - mh / 2, std::max(mid, at) + 1, cy + mh / 2, past ? GOLD_BOTTOM : 0x5A6476, 1);
+                for (float sgn : {-1.0f, 1.0f}) mark(0.5f + 0.5f * sgn * dead), mark(0.5f + 0.5f * sgn * full);
+            } else {
+                bool past = pad_live.trigger > dead;
+                fill(mx0, cy - mh / 2, mx0 + int(float(mw) * std::clamp(pad_live.trigger, 0.0f, 1.0f)), cy + mh / 2,
+                     past ? 0x4CC264 : 0x5A6476, 1);
+                mark(dead), mark(full);
             }
         }
         if ((it.id == OPT_SCALE && settings.render_scale != scale_at_launch) || (it.id == OPT_AA && settings.aa != aa_at_launch)) {

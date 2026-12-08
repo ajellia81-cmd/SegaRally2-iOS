@@ -63,10 +63,21 @@ struct FrontendSettings {
     // ORIGINAL's in its [arcade] section
     int experience = 0;
     bool smooth = true;     // the 3D drawn between game frames at the monitor's refresh rate
+    // SYNC TO MONITOR (OPTIONS > DISPLAY): MOTION ORIGINAL, and on a monitor at
+    // about the arcade's 57.5 Hz the game runs one frame per refresh, the way an
+    // emulator synced to the refresh does, instead of on its own 57.524 Hz clock (app.cpp)
+    bool sync_monitor = false;
     int saturation = 100;   // colour saturation in % (100 = original, the default)
     int gamma = 100;        // gamma x 100 (100 = original, higher = brighter)
     int vibration = 2;      // gamepad vibration: 0 off, 1 low, 2 medium, 3 high
     int trigger_rumble = 100;   // the triggers' own motors (Xbox One / Series pads), % of VIBRATION's strength, steps of 10
+    // CONTROLS > STICK AND TRIGGERS (gamepad.cpp): the steering stick's dead zone (% of its
+    // travel), how quickly it reaches the car's whole lock (%), the same for the pedal
+    // triggers. The defaults are the feel before these options (steer_full_at, trigger_full_at)
+    int stick_dead = 4;         // 0..30
+    int steer_sens = 100;       // 60..150, steps of 10
+    int trigger_dead = 19;      // 0..40: the game's own pedals do nothing under ~19 % (0x30 of 0xFF)
+    int trigger_sens = 100;     // 50..150, steps of 10
     // The gamepad's buttons in the menus: 0 AUTO (PlayStation's for a DualShock or
     // a DualSense, else Xbox's), 1 XBOX, 2 PLAYSTATION
     int button_prompts = 0;
@@ -99,3 +110,36 @@ struct FrontendSettings {
     static float aspect_ratio(int aspect);
     static float pixel_aspect(int /*aspect*/) { return (4.0f / 3.0f) / (496.0f / 384.0f); }
 };
+
+// STEERING SENSITIVITY and TRIGGER SENSITIVITY as the share of the travel (0..1)
+// where the stick gives the car's whole lock and a trigger the whole pedal. The
+// game turns no further than 80 of the steering's 127 from the middle, so with
+// the stick straight from 4 % to 98 % (before these options) that is at 63 %;
+// its pedals go from 0x30 to 0xBF of 0xFF, all of it at 75 % of a trigger.
+// 100 %: those; less: further along (60 %: the stick's edge), more: sooner
+inline float steer_full_at(int dead, int sens) {
+    float d = float(dead) / 100.0f, at = (0.04f + 0.94f * 80.0f / 127.0f) * 100.0f / float(sens > 0 ? sens : 100);
+    return at < d + 0.1f ? d + 0.1f : at > 0.98f ? 0.98f : at;
+}
+inline float trigger_full_at(int dead, int sens) {
+    float d = float(dead) / 100.0f, at = 0.75f + float(100 - sens) * 0.005f;
+    return at < d + 0.1f ? d + 0.1f : at > 1.0f ? 1.0f : at;
+}
+// The stick's distance from the middle (0..1) as the steering sent to the game, 0..1 of
+// the 127 from the middle: 0 in the dead zone, the game's whole lock (80 of 127) at
+// steer_full_at, on to 127 past it (nothing more to the game, as before these options)
+inline float pad_steer(float m, int dead, int sens) {
+    float d = float(dead) / 100.0f, full = steer_full_at(dead, sens);
+    if (m < d) return 0.0f;
+    float t = (m - d) / (full - d) * (80.0f / 127.0f);
+    return t > 1.0f ? 1.0f : t;
+}
+// A trigger's pull (0..1) as the pedal sent to the game, 0..1 of 0xFF: the game takes
+// its pedals from 0x30 to 0xBF, so past the dead zone it starts at 0x30 and is at 0xBF
+// at trigger_full_at
+inline float pad_pedal(float t, int dead, int sens) {
+    float d = float(dead) / 100.0f, full = trigger_full_at(dead, sens);
+    if (t <= d) return 0.0f;
+    float v = (48.0f + (t - d) / (full - d) * (191.0f - 48.0f)) / 255.0f;
+    return v > 1.0f ? 1.0f : v;
+}

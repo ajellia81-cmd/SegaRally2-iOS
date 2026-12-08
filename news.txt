@@ -11,6 +11,39 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[57] 8 December 2026
+- Faster boot: the game keeps its compiled shaders, so launches after the first should start much quicker. A spinner shows while they are compiled.
+
+[56] 8 December 2026
+- Improved game boot: a black screen while the game loads, no more white window.
+
+[55] 8 December 2026
+- Telemetry and SYNC TO MONITOR are no longer experimental: telemetry is now in OPTIONS > GAME, SYNC TO MONITOR in OPTIONS > DISPLAY.
+
+[54] 8 December 2026
+- Gamepad: dead zone and sensitivity for the stick and triggers (OPTIONS > CONTROLS > STICK AND TRIGGERS).
+
+[53] 7 December 2026
+- Stage START!! screens: no more black speck in the top-left corner (or black line beside it in widescreen).
+
+[52] 7 December 2026
+- Ford Escort: the Ford logo on the rear should now read the right way round (HD LIVERIES).
+
+[51] 5 December 2026
+- HD art (car paint, HUD, menus) now comes from Nico HD Packs, downloaded with the update. Same look as before.
+
+[50] 3 December 2026
+- SYNC TO MONITOR (experimental, off by default): for monitors set to about 57.5 Hz, one game frame per refresh, with VSYNC ON (OPTIONS > EXPERIENCE > EXPERIMENTAL). Feedback welcome.
+
+[49] 2 December 2026
+- HD HUD: in 2nd place the race position no longer shows "1st", and 1st place now uses the HD "1st".
+
+[48] 2 December 2026
+- Records: RANKING tables, TOP 3 and best laps should now be kept after closing the game.
+- RIVIERA: the cone Mini Game should now be available from the start (knock down both cones to open a gap in the wall on the next lap).
+- Wheel: new MENU BUTTONS group in OPTIONS > WHEEL, so wheel buttons can move through the menus.
+- HUD POSITION WIDE now also moves the alternate race HUD (VIEW held while the stage loads) to the corners.
+
 [47] 1 December 2026
 - Ray tracing: available again on NVIDIA RTX 20 and AMD RX 6000 cards.
 

@@ -67,6 +67,7 @@ public:
     std::vector<std::pair<int, int>> resolutions;   // the monitor's (app.cpp, VkPresenter::display_modes)
     int client_w = 0, client_h = 0, desktop_w = 0, desktop_h = 0;   // the window's inside, the desktop (app.cpp)
     int refresh_hz = 60;                            // the monitor's (MAX FPS MONITOR)
+    bool sync_locked = false;    // SYNC TO MONITOR is pacing the game by the refreshes now (app.cpp)
     bool rt_available = false;   // the GPU can trace rays (RAY TRACING option)
     bool dlss_available = true;  // the GPU can run DLAA and DLSS (an NVIDIA RTX): otherwise they are left out of ANTI-ALIASING
     std::wstring gamepads;  // the pads connected, for the CONTROLS tab ("" = none)
@@ -111,6 +112,10 @@ public:
     void set_bind_lines(const std::vector<WheelLine>& lines);   // the other device's: the same row stays chosen
     bool bind_keys = false;
     int bind_row = -1, bind_vk = 0;
+    struct PadLive {   // the pads' left stick x (-1..1) and further pressed trigger (0..1) now:
+        bool on = false;   // STICK AND TRIGGERS' rows draw them with the dead zone and the full point (app.cpp)
+        float stick = 0, trigger = 0;
+    } pad_live;
     bool showing_controls() const { return screen_ == Screen::Options && tab_ == CONTROLS_TAB; }
     bool wheel_listening = false;
     int wheel_row = -1, wheel_dir = 0;
@@ -154,8 +159,8 @@ private:
         DEBUG, DEBUG_COURSE, DEBUG_CAR, DEBUG_GEARS, DEBUG_TIME, DEBUG_GO,
         OPT_QUALITY,   // (no row: the first of the option ids, the ones >= it are options)
         OPT_DISPLAY, OPT_VOLUME, OPT_MUSIC, OPT_SPEAKERS, OPT_REAR, OPT_SAMPLES, OPT_AA, OPT_HAZE, OPT_BLOOM, OPT_AO, OPT_SUN, OPT_SHADOWS, OPT_CAR_PROBES, OPT_CAR_SHADOWS, OPT_HDR, OPT_SHARPEN, OPT_HUD, OPT_LIVERIES,
-        OPT_SAT, OPT_GAMMA, OPT_MOTION, OPT_VIBRATION, OPT_RT, OPT_MENU_MUSIC, OPT_REFLECT, OPT_GI, OPT_DUST, OPT_OBJECTS, OPT_TELEMETRY, OPT_TELEMETRY_FORMAT,
-        OPT_CONNECTED, OPT_TRIGGERS, OPT_PROMPTS, OPT_RESOLUTION, OPT_SCALE, OPT_VSYNC, OPT_MAXFPS, OPT_BGFPS,
+        OPT_SAT, OPT_GAMMA, OPT_MOTION, OPT_VIBRATION, OPT_RT, OPT_MENU_MUSIC, OPT_REFLECT, OPT_GI, OPT_DUST, OPT_OBJECTS, OPT_TELEMETRY, OPT_TELEMETRY_FORMAT, OPT_SYNC_MONITOR,
+        OPT_CONNECTED, OPT_TRIGGERS, OPT_PROMPTS, OPT_STICK_DEAD, OPT_STEER_SENS, OPT_TRIGGER_DEAD, OPT_TRIGGER_SENS, OPT_RESOLUTION, OPT_SCALE, OPT_VSYNC, OPT_MAXFPS, OPT_BGFPS,
         OPT_EXPERIENCE, OPT_ASPECT, OPT_ARCADE_ASPECT, OPT_HUD_AREA,
         OPT_BIND,    // CONTROLS: one row per bind_lines entry (Item::index)
         OPT_WHEEL,   // CONTROLS > WHEEL: one row per wheel_lines entry (Item::index)   // OPT_ARCADE_ASPECT: ARCADE ORIGINAL's, under EXPERIENCE
@@ -351,8 +356,8 @@ private:
     bool wrap_ = false;
     // Settings sections (OPTION_TABS in frontend.cpp says where each option goes),
     // shown as a column at the left of the settings page
-    enum { EXPERIENCE_TAB, DISPLAY_TAB, LIGHTING_TAB, AUDIO_TAB, CONTROLS_TAB, WHEEL_TAB };   // LIGHTING_TAB is shown as GRAPHICS
-    static constexpr int TAB_COUNT = 6;
+    enum { EXPERIENCE_TAB, DISPLAY_TAB, LIGHTING_TAB, AUDIO_TAB, CONTROLS_TAB, WHEEL_TAB, GAME_TAB };   // LIGHTING_TAB is shown as GRAPHICS
+    static constexpr int TAB_COUNT = 7;
     static const wchar_t* const TAB_NAMES[TAB_COUNT];
     struct OptionTab {
         Id id;
@@ -368,7 +373,12 @@ private:
     // The tab row of the screen on: settings tabs, or ACHIEVEMENTS / STATS
     static constexpr int RECORD_TAB_COUNT = 2;
     static const wchar_t* const RECORD_TAB_NAMES[RECORD_TAB_COUNT];
-    int tab_count() const { return screen_ == Screen::Records ? RECORD_TAB_COUNT : TAB_COUNT; }
+    int tab_count() const {
+#ifdef __APPLE__
+        if (screen_ != Screen::Records) return TAB_COUNT - 1;   // (iOS port: no GAME tab, its telemetry is PC only)
+#endif
+        return screen_ == Screen::Records ? RECORD_TAB_COUNT : TAB_COUNT;
+    }
     // Records: the rows of the open tab and the first one shown
     struct RecordRow {
         std::wstring label, detail, value;

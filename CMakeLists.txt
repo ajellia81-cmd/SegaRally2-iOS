@@ -120,7 +120,7 @@ add_custom_target(shaders DEPENDS ${SHADER_HEADERS})
 # SDL3, for the gamepads only (no window, sound or rendering of its own):
 # downloaded once at configure time and linked statically
 include(FetchContent)
-# SDL3 and miniz (third_party/deps.txt: file, URL, SHA256). build.bat downloads
+# SDL3, miniz and the HD pack (third_party/deps.txt: file, URL, SHA256). build.bat downloads
 # them first into third_party/downloads (tools/get_deps.bat, with retries); a
 # copy there is used instead of the URL, so a file saved there by hand works too
 function(sr2_dep name)
@@ -178,6 +178,9 @@ FetchContent_Declare(miniz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(miniz)   # the release zip has no CMake project: just the two files
 set(MINIZ_DIR ${miniz_SOURCE_DIR})
+
+# The art: Nico HD Packs, nicosr2/, copied into the game's folder (cmake/hd_pack.cmake)
+include(cmake/hd_pack.cmake)
 
 # Musashi (68000 of the sound board): m68kmake generates the opcode tables
 set(MUSASHI_DIR ${CMAKE_SOURCE_DIR}/third_party/musashi)
@@ -245,7 +248,7 @@ endif()
 # iOS port: what replaces the Windows-only parts (platform/), and the Win32
 # compatibility layer the rest builds against (platform/compat)
 if(WIN32)
-    set(SR2_VIDEO_PLATFORM_SOURCES src/video/image_io.cpp src/video/vk_presenter.cpp)
+    set(SR2_VIDEO_PLATFORM_SOURCES src/video/image_io.cpp src/video/vk_presenter.cpp src/video/wait_picture.cpp)
     set(SR2_PLATFORM_SOURCES src/audio/audio_out.cpp src/ui/splash_video.cpp)
 else()
     set(SR2_VIDEO_PLATFORM_SOURCES platform/image_io_stb.cpp platform/vk_presenter_sdl.cpp)

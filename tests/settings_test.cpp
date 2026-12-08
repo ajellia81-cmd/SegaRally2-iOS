@@ -2,6 +2,7 @@
 // options (settings_bridge.cpp): what is written reads back the same, the
 // [arcade] section keeps its own values, older keys still load, and the
 // options carry the settings over and back
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -48,8 +49,9 @@ static FrontendSettings changed() {
     s.sharpen = false, s.hd_hud = false, s.hd_liveries = false;
     s.difficulty = 3, s.game_mode = 1, s.default_view = 1, s.speed_kmh = 0;
     s.aspect = 2, s.hud_43 = true, s.free_play = false, s.experience = 1;
-    s.smooth = false, s.saturation = 120, s.gamma = 130, s.vibration = 1, s.trigger_rumble = 40;
+    s.smooth = false, s.sync_monitor = true, s.saturation = 120, s.gamma = 130, s.vibration = 1, s.trigger_rumble = 40;
     s.button_prompts = 2;
+    s.stick_dead = 10, s.steer_sens = 70, s.trigger_dead = 5, s.trigger_sens = 130;
     s.splash = false, s.menu_music = false;
     s.telemetry = true, s.telemetry_port = 5555, s.telemetry_format = 1;
     return s;
@@ -69,7 +71,79 @@ int main() {
         CHECK(b.display_mode == 2 && b.res_w == 2560 && b.res_h == 1440 && b.max_fps == 144 && b.vsync == 2);
         CHECK(b.aa == 4 && b.dlss_model == 2 && b.bloom == 3 && b.ray_tracing == 1 && b.object_distance == 150);
         CHECK(b.difficulty == 3 && b.aspect == 2 && b.hud_43 && b.gamma == 130 && b.telemetry_port == 5555);
-        CHECK(b.button_prompts == 2);
+        CHECK(b.button_prompts == 2 && b.sync_monitor);
+        CHECK(b.stick_dead == 10 && b.steer_sens == 70 && b.trigger_dead == 5 && b.trigger_sens == 130);
+    }
+    {   // STICK AND TRIGGERS: the defaults as before the options (full lock at 63 %, a whole pedal at 75 %),
+        // 60 % the stick's edge, 50 % a trigger's end
+        FrontendSettings d;
+        CHECK(std::fabs(steer_full_at(d.stick_dead, d.steer_sens) - 0.632f) < 0.002f);
+        CHECK(std::fabs(trigger_full_at(d.trigger_dead, d.trigger_sens) - 0.75f) < 0.001f);
+        CHECK(steer_full_at(4, 60) == 0.98f && trigger_full_at(19, 50) == 1.0f);
+        CHECK(steer_full_at(30, 150) > 0.39f && trigger_full_at(40, 150) >= 0.5f);
+        // What the game gets (its steering: min(|ADC - 0x80|, 80); its pedals: ADC - 0x30, 0..143)
+        // with the defaults, against the formulas before these options, every 0.1 % of the travel
+        auto game_steer = [](float s) { return std::min(127.0f * s, 80.0f); };
+        auto game_pedal = [](float v) { return std::clamp(255.0f * v - 48.0f, 0.0f, 143.0f); };
+        float worst_steer = 0, worst_pedal = 0;
+        for (int i = 0; i <= 1000; i++) {
+            float x = float(i) / 1000.0f;
+            float old_steer = x < 0.04f ? 0.0f : std::min((x - 0.04f) / 0.94f, 1.0f), old_pedal = x < 0.04f ? 0.0f : x;
+            worst_steer = std::max(worst_steer, std::fabs(game_steer(pad_steer(x, d.stick_dead, d.steer_sens)) - game_steer(old_steer)));
+            worst_pedal = std::max(worst_pedal, std::fabs(game_pedal(pad_pedal(x, d.trigger_dead, d.trigger_sens)) - game_pedal(old_pedal)));
+        }
+        CHECK(worst_steer < 0.5f && worst_pedal < 1.0f);   // (under one step of the ADC)
+        // Other values: nothing in the dead zone, the whole lock / pedal at the full point, rising in between
+        for (int dead : {0, 10, 30})
+            for (int sens = 60; sens <= 150; sens += 10) {
+                float full = steer_full_at(dead, sens);
+                CHECK(pad_steer(dead / 100.0f - 0.001f, dead, sens) == 0.0f || dead == 0);
+                CHECK(std::fabs(game_steer(pad_steer(full, dead, sens)) - 80.0f) < 0.01f);
+                CHECK(pad_steer(1.0f, dead, sens) >= pad_steer(full, dead, sens));
+                float prev = 0;
+                for (int i = 0; i <= 100; i++) {
+                    float v = pad_steer(float(i) / 100.0f, dead, sens);
+                    CHECK(v >= prev);
+                    prev = v;
+                }
+            }
+        for (int dead : {0, 19, 40})
+            for (int sens = 50; sens <= 150; sens += 10) {
+                float full = trigger_full_at(dead, sens);
+                CHECK(pad_pedal(dead / 100.0f, dead, sens) == 0.0f);
+                CHECK(game_pedal(pad_pedal(dead / 100.0f + 0.0001f, dead, sens)) < 1.0f);   // starts where the game's starts
+                CHECK(std::fabs(game_pedal(pad_pedal(full, dead, sens)) - 143.0f) < 0.01f);
+                CHECK(pad_pedal(1.0f, dead, sens) <= 1.0f);
+            }
+        CHECK(game_steer(pad_steer(0.98f, 4, 60)) >= 79.99f && game_steer(pad_steer(0.9f, 4, 60)) < 80.0f);   // 60 %: at the edge
+        CHECK(game_pedal(pad_pedal(1.0f, 19, 50)) >= 142.99f && game_pedal(pad_pedal(0.9f, 19, 50)) < 143.0f);   // 50 %: at the end
+    }
+    {   // STICK AND TRIGGERS read from the file: out of range values kept in range, each experience its own
+        const char* path = "settings_test_pad.ini";
+        if (FILE* f = fopen(path, "w")) {
+            fputs("stick_dead_zone = 12\nsteering_sensitivity = 80\ntrigger_dead_zone = 99\ntrigger_sensitivity = 7\n"
+                  "[arcade]\nstick_dead_zone = 6\nsteering_sensitivity = 140\n", f);
+            fclose(f);
+        }
+        FrontendSettings pc, arc;
+        pc.load(path);
+        arc.load(path, "arcade");
+        std::remove(path);
+        CHECK(pc.stick_dead == 12 && pc.steer_sens == 80 && pc.trigger_dead == 40 && pc.trigger_sens == 50);
+        CHECK(arc.stick_dead == 6 && arc.steer_sens == 140 && arc.trigger_dead == 19 && arc.trigger_sens == 100);
+    }
+    {   // SYNC TO MONITOR: MOTION ORIGINAL while on; MOTION's own choice kept for when it is off
+        FrontendSettings a;
+        a.smooth = a.sync_monitor = true;
+        Options o;
+        options_from_settings(o, a);
+        CHECK(!o.interp && o.sync_monitor);
+        FrontendSettings b = a;
+        settings_from_options(b, o);
+        CHECK(b.smooth && b.sync_monitor);
+        a.sync_monitor = false;
+        options_from_settings(o, a);
+        CHECK(o.interp && !o.sync_monitor);
     }
     {   // the [arcade] section: its own values; the keys of the whole game only at the top
         FrontendSettings top = changed(), arcade;

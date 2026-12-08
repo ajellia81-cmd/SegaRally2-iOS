@@ -81,6 +81,7 @@ NicoLauncher tells you when there is something new. Press **Update**.
 | Pause | Esc | START |
 
 - **OPTIONS > CONTROLS**: remap the car's keys / buttons.
+- **OPTIONS > CONTROLS > STICK AND TRIGGERS**: dead zone and sensitivity of the gamepad's stick and triggers (worn or drifting sticks).
 - PlayStation pads show ✕ ○ □ △. Through Steam Input or DS4Windows: **CONTROLS > BUTTON PROMPTS: PLAYSTATION**.
 - F11 or Alt+Enter: fullscreen. "Confirm with the pedal" = accelerator.
 - **OPTIONS > EXPERIENCE**: **PC EDITION** (new menus and graphics) or **ARCADE ORIGINAL** (the cabinet as it was).
@@ -107,13 +108,14 @@ Running slow? In OPTIONS, try these in order:
 - **GRAPHICS > RAY TRACING: OFF**, a big one.
 - **DISPLAY > MAX FPS** lower, or **RENDER SCALE** under 100%.
 
-## Experimental
+## Telemetry and sync to monitor
 
-Untested on real hardware. Feedback welcome in the issues.
+Feedback welcome in the issues.
 
-- **Telemetry** (OPTIONS > EXPERIENCE > EXPERIMENTAL): speed, RPM, gear and G-forces for SimHub or a motion rig.
+- **Telemetry** (OPTIONS > GAME): speed, RPM, gear and G-forces for SimHub or a motion rig. Not tested on a real rig yet.
   - DiRT Rally format (default): UDP `127.0.0.1:20777`.
   - [OGS-TS](https://github.com/Open-Game-Standards/OGS-Telemetry-Standard): multicast `239.255.17.17:40123`. Thanks to Brian Gilbert.
+- **Sync to monitor** (OPTIONS > DISPLAY): for a monitor set to a custom ~57.5 Hz mode. One game frame per refresh, like an emulator synced to vsync. Forces MOTION ORIGINAL.
 
 ## More
 
@@ -134,9 +136,10 @@ Entirely optional: it supports the work on this project, not the game, which bel
 ## License
 
 The code in this repository is under the [MIT License, with additional terms](LICENSE). The libraries and fonts in
-`third_party/` keep their own licenses. The gamepad button pictures in `res/pad/` are
-[Controller Input Icons](https://opengameart.org/content/controller-input-icons) by ElDuderino (CC0); the
-PlayStation-style ones in `res/pad/ps/` were drawn for this port from their shapes (`res/pad/ps/src/make.py`).
+`third_party/` keep their own licenses. The port's own art (the cars' HD paint, HUD and texts, the menus',
+the pads' and the wheel's pictures) is in [Nico HD Packs](https://github.com/snicolast/nicohdpacks), downloaded when the
+game is built; the gamepad button pictures there are [Controller Input Icons](https://opengameart.org/content/controller-input-icons)
+by ElDuderino (CC0), and the PlayStation-style ones were drawn for this port from their shapes.
 The game itself (ROM, code, data, music and voices) is not included and stays the property of its
 owners: you need your own copy of `srally2.zip`.
 

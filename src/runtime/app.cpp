@@ -290,7 +290,11 @@ static int screen_height(HWND hwnd) {
     DEVMODEA mode{};
     mode.dmSize = sizeof(mode);
     if (!GetMonitorInfoA(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &mi)) return 0;
-    if (!EnumDisplaySettingsA(mi.szDevice, ENUM_CURRENT_SETTINGS, &mode)) return 0;   // (real pixels, whatever the scaling)
+    // (real pixels, whatever the scaling; the desktop's as saved: exclusive full screen
+    // may already have the monitor in another mode)
+    if ((!EnumDisplaySettingsA(mi.szDevice, ENUM_REGISTRY_SETTINGS, &mode) || mode.dmPelsWidth == 0) &&
+        !EnumDisplaySettingsA(mi.szDevice, ENUM_CURRENT_SETTINGS, &mode))
+        return 0;
     return int(std::min(mode.dmPelsWidth, mode.dmPelsHeight));   // (the shorter side: a screen turned upright too)
 #endif
 }
@@ -373,6 +377,14 @@ int main(int argc, char** argv) {
 #endif
     attach_parent_console();
     setvbuf(stdout, nullptr, _IONBF, 0);   // keep logs even if the process dies
+    // [boot] lines: what the launch spends its time on, up to the first picture
+    const double boot_from = qpc_seconds();
+    double boot_last = boot_from;
+    auto boot_log = [&](const char* what) {
+        double now = qpc_seconds();
+        printf("[boot] %-26s %6.0f ms  (%.0f ms since the start)\n", what, (now - boot_last) * 1000, (now - boot_from) * 1000);
+        boot_last = now;
+    };
     // The menus (and the settings they save) are left out of test runs, so
     // those always start from the same defaults
     g_opt.menu = !options_disable_menu(argc, argv);
@@ -454,6 +466,8 @@ int main(int argc, char** argv) {
         options_from_settings(g_opt, ini);
         g_pad_rumble = ini.vibration;
         g_trigger_share = ini.trigger_rumble / 100.0f;
+        g_pads.stick_dead = ini.stick_dead, g_pads.steer_sens = ini.steer_sens;
+        g_pads.trigger_dead = ini.trigger_dead, g_pads.trigger_sens = ini.trigger_sens;
     }
     int exit_code = 0;
     if (!parse_options(g_opt, argc, argv, nullptr, exit_code)) return exit_code;
@@ -518,6 +532,7 @@ int main(int argc, char** argv) {
         g_sound.set_rear_boost(g_opt.rear_boost);
         g_audio.set_speakers(AudioStream::Speakers(g_opt.speakers));
     }
+    boot_log("ROM and sound boards");
     g_ram = static_cast<uint8_t*>(calloc(RAM_SIZE + 8, 1));
     CreateDirectoryA("save", nullptr);
     CreateDirectoryA("out", nullptr);   // dumps, screenshots, out/missing.txt
@@ -684,13 +699,20 @@ int main(int argc, char** argv) {
     // SR2_WINDOW=WxH, the window's inside that size, e.g. 2560x720 for a 32:9 view)
     int win_w = int(SCREEN_H * 2 * std::clamp(g_opt.max_aspect, 4.0f / 3.0f, 16.0f / 9.0f)), win_h = SCREEN_H * 2;
     if (const char* e = getenv("SR2_WINDOW")) sscanf(e, "%dx%d", &win_w, &win_h);
-    if (!presenter.init("Sega Rally 2 Native by snicolast", win_w, win_h, g_opt.dlaa)) {
+    // The saved MODE and RESOLUTION already: the window opens black and as it
+    // stays, not a window that goes full screen once the menu is ready
+    const int launch_mode = g_opt.menu ? ini.display_mode : 0, launch_w = g_opt.menu ? ini.res_w : 0,
+              launch_h = g_opt.menu ? ini.res_h : 0;
+    // (the pipelines the GPU's driver compiles, kept for the next run)
+    presenter.set_pipeline_cache_file("save/pipeline_cache.bin");
+    if (!presenter.init("Sega Rally 2 Native by snicolast", win_w, win_h, g_opt.dlaa, launch_mode, launch_w, launch_h)) {
         fprintf(stderr, "Could not start Vulkan; try --headless\n");
         MessageBoxA(nullptr, "Could not start Vulkan. Update the graphics driver: the game needs Vulkan 1.3.",
                     "Sega Rally 2 Native", MB_OK | MB_ICONERROR);
         return 1;
     }
     printf("GPU: %s\n", presenter.device_name().c_str());
+    boot_log("window and Vulkan");
     if (aa_auto) g_opt.dlss = screen_height(presenter.hwnd()) > 1440 ? 1 : 0;   // DLSS QUALITY above 1440p
     g_pads.trigger_rumble = g_opt.trigger_rumble;
 #ifndef _WIN32
@@ -701,6 +723,10 @@ int main(int argc, char** argv) {
     }
 #endif
     g_pads.init();
+    boot_log("controllers");
+    // Windows' messages taken between the slow steps below (the main loop takes
+    // them from the first picture on): no "not responding" while it loads
+    presenter.pump_loading();
     timeBeginPeriod(1);
     QueryPerformanceFrequency(&g_qpf);
     QueryPerformanceCounter(&g_start_time);
@@ -735,7 +761,10 @@ int main(int argc, char** argv) {
         printf("Snapshot %s (frame %llu)\n", g_opt.replay.c_str(), (unsigned long long)g_video_frame);
     } else {
         // Records and achievements: real games only, never the scripted or cheated test runs
-        if (g_opt.menu && g_auto.events.empty() && !stats_test) stats_init();
+        if (g_opt.menu && g_auto.events.empty() && !stats_test) {
+            stats_init();
+            backup_ram_load("save/backup.bin");   // the game's own records (RANKING, TOP 3)
+        }
         g_audio.start();
         // the menu instead of the attract (runtime.cpp); ARCADE ORIGINAL: the game as it is, from its SEGA logo
         g_hold = g_opt.menu && !g_opt.arcade;
@@ -745,6 +774,7 @@ int main(int argc, char** argv) {
         g_sound.set_muted(g_boot_skip);
         CreateThread(nullptr, 512u << 20, game_thread, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
     }
+    boot_log("records, audio, game thread");
 
     R3DRenderer renderer;
     if (!renderer.init(presenter, g_opt.supersample, g_opt.msaa, g_opt.aniso, g_opt.dlaa, g_opt.dlss, g_opt.dlss_model)) {
@@ -755,6 +785,8 @@ int main(int argc, char** argv) {
                     "Sega Rally 2 Native", MB_OK | MB_ICONERROR);
         return 1;
     }
+    boot_log("3D renderer");
+    presenter.pump_loading();
     // DLAA or DLSS asked for on a card without them (not an RTX): FXAA instead
     const bool dlss_failed = g_opt.dlaa && !renderer.dlaa_active();
     if (dlss_failed) g_opt.dlaa = false, g_opt.dlss = 0, g_opt.fxaa = true, g_opt.msaa = 1;
@@ -841,6 +873,8 @@ int main(int argc, char** argv) {
     uint64_t back_rows_frame = ~0ull, shift_from = ~0ull, shift_to = ~0ull, built_from = ~0ull;
     TextHD text;   // menus, captions and score drawn from vector fonts
     if ((g_opt.menu || !g_opt.classic_hud) && text.init("textures/text")) renderer.set_text_atlas(text);
+    boot_log("texture packs, HD text");
+    presenter.pump_loading();
     std::atomic<bool> capture_2d{false};   // F12 / --shot: the next 2D composition is saved
     // (debugging aid: LW_2D_CAPTURE=1 with --replay saves the snapshot's 2D layers to out/2d)
     if (!g_opt.replay.empty() && getenv("LW_2D_CAPTURE")) capture_2d = true;
@@ -958,6 +992,9 @@ int main(int argc, char** argv) {
             frontend.set_motion(true);
         }
     }
+    boot_log("menu fonts, splash, pictures");
+    presenter.save_pipeline_cache();   // what start-up compiled, kept even if the run ends without shutdown()
+    presenter.pump_loading();
     if (g_opt.menu) {
         FrontendSettings& s = frontend.settings;
         s = ini;   // all of save/settings.ini (the controls, the paths)...
@@ -988,7 +1025,10 @@ int main(int argc, char** argv) {
         g_max_fps = s.max_fps;
         g_background_fps = s.background_fps;
         presenter.set_vsync(s.vsync);
-        if (s.display_mode != 0 || (s.res_w > 0 && s.res_h > 0)) presenter.set_mode(s.display_mode, s.res_w, s.res_h);
+        // (already in it since the window opened, unless the resolution was corrected above)
+        if ((s.display_mode != 0 || (s.res_w > 0 && s.res_h > 0)) &&
+            (s.display_mode != launch_mode || s.res_w != launch_w || s.res_h != launch_h))
+            presenter.set_mode(s.display_mode, s.res_w, s.res_h);
         // the logo first (not when a debugging aid drives the menu)
         // ARCADE ORIGINAL: no logo, no main menu: the game from its SEGA logo
         if (g_opt.arcade) frontend.open(Frontend::Screen::None);
@@ -1080,6 +1120,7 @@ int main(int argc, char** argv) {
     bool touch_shown = touch_layer.init(presenter);
     presenter.touch_hook = [&](const SDL_Event& e, float x, float y) { return g_touch.on_event(e, x, y); };
 #endif
+    boot_log("achievement notices");
 
     // Composes the 2D layers of a vblank (out.frame, its layer memory in
     // out.vram) for the renderer. One composition at a time (prep_mutex): the
@@ -1173,6 +1214,15 @@ int main(int argc, char** argv) {
                 return n;
             };
             bool race_hud = lit_at(16, 120, 18, 30) > 150 && lit_at(370, 480, 18, 30) > 150;
+            // The alternate race HUD (VIEW held while the stage loads): POSITION,
+            // TOTAL TIME and LAP TIME in one column at the top left, nothing at
+            // the top right or in the middle, and the time left over PASSING /
+            // DIFFERENCE at the bottom right (their first letters, left of where
+            // the standard HUD's car name starts). Its groups go to the corners
+            // through the same splits
+            race_hud = race_hud || (lit_at(16, 120, 18, 30) > 150 && lit_at(16, 120, 40, 50) > 150 &&
+                                    lit_at(370, 480, 18, 30) < 20 && lit_at(150, 350, 0, 60) < 20 &&
+                                    lit_at(356, 389, 350, 368) > 150);
             // Its labels as high-resolution text (the text cells), which the
             // stage's START!! card does not have: with no game world in the
             // scene, the moment before the race appears
@@ -1375,6 +1425,8 @@ int main(int argc, char** argv) {
     LoopParts parts, worst_parts;
     double parts_from = 0;   // when the previous present call returned
     int parts_skip = 0;      // turns left out: a refresh skipped on purpose (the queue made shorter)
+    bool refresh_paced = false;   // this loop goes round once per refresh (VSYNC, MOTION ORIGINAL or MAX FPS MONITOR, the focus)
+    bool sync_locked = false;     // SYNC TO MONITOR pacing the game by the refreshes (runtime.h)
     for (;;) {
         {   // MAX FPS (with VSYNC in whole refreshes), never over the monitor's refresh rate
             // unless UNLIMITED without VSYNC (even when the driver has turned vsync off),
@@ -1388,6 +1440,7 @@ int main(int argc, char** argv) {
             else if (g_opt.interp && g_max_fps < 0 && !vsync)
                 step = 0;   // UNLIMITED, chosen by the player
             if (g_background_fps && g_opt.menu && GetForegroundWindow() != presenter.hwnd()) step = std::max(step, 1.0 / 30);
+            refresh_paced = vsync && step == period;
             // (dynamic resolution keeps the graphics card's time within that;
             // UNLIMITED: none to keep to, always the full size)
             renderer.set_gpu_budget(float(step * 1000.0));
@@ -1421,6 +1474,18 @@ int main(int argc, char** argv) {
                 parts_skip = 2;
             }
             went_out = out;
+        }
+        {   // SYNC TO MONITOR: a game frame for each refresh, started as an image
+            // reaches the screen, while the monitor runs within 1% of the arcade's
+            // 57.524 Hz (a custom 57.5 Hz mode); otherwise the game keeps its own clock
+            bool lock = g_opt.sync_monitor && refresh_paced && g_opt.replay.empty() &&
+                        std::abs(1.0 / display_clock.period / 57.524 - 1.0) < 0.01;
+            if (lock != sync_locked) {
+                sync_locked = lock;
+                g_sync_monitor = lock;
+                printf("[video] sync to monitor: %s (%.3f Hz)\n", lock ? "on" : "off", 1.0 / display_clock.period);
+            }
+            if (lock) game_refresh_tick();
         }
         double window_from = qpc_seconds();
         if (!presenter.pump()) break;
@@ -1497,6 +1562,10 @@ int main(int argc, char** argv) {
                 frontend.client_w = c.right, frontend.client_h = c.bottom;
                 frontend.desktop_w = m.right - m.left, frontend.desktop_h = m.bottom - m.top;
                 frontend.refresh_hz = hz;
+                frontend.invalidate();
+            }
+            if (frontend.sync_locked != sync_locked) {   // (SYNC TO MONITOR's hint)
+                frontend.sync_locked = sync_locked;
                 frontend.invalidate();
             }
             // Debugging aid: LW_MENU_POINTER="sx,sy", a pointer resting there on the screen:
@@ -1630,8 +1699,9 @@ int main(int argc, char** argv) {
                     g_opt.max_aspect = FrontendSettings::aspect_ratio(s.aspect);
                     g_opt.pixel_aspect = FrontendSettings::pixel_aspect(s.aspect);
                     g_opt.hud_centre = s.aspect == 4 || s.hud_43;
-                    if (g_opt.interp != s.smooth) {
-                        g_opt.interp = s.smooth;
+                    g_opt.sync_monitor = s.sync_monitor;   // (SYNC TO MONITOR: MOTION ORIGINAL)
+                    if (g_opt.interp != (s.smooth && !s.sync_monitor)) {
+                        g_opt.interp = s.smooth && !s.sync_monitor;
                         renderer.set_interpolation(1.0f);   // the latest game frame as it is
                         renderer.set_back_shift(0.0f);
                     }
@@ -1647,6 +1717,8 @@ int main(int argc, char** argv) {
                     g_opt.telemetry_format = s.telemetry_format;
                     g_pad_rumble = s.vibration;
                     g_trigger_share = s.trigger_rumble / 100.0f;
+                    g_pads.stick_dead = s.stick_dead, g_pads.steer_sens = s.steer_sens;
+                    g_pads.trigger_dead = s.trigger_dead, g_pads.trigger_sens = s.trigger_sens;
                     g_max_fps = s.max_fps;
                     g_background_fps = s.background_fps;
                     presenter.set_vsync(s.vsync);
@@ -1878,6 +1950,21 @@ int main(int argc, char** argv) {
                 if (frontend.showing_wheel()) frontend.invalidate();
             }
         }
+        if (frontend.showing_controls()) {   // STICK AND TRIGGERS' rows: the pads' stick and triggers now
+            Frontend::PadLive pl;
+            for (int i = 0; i < Gamepads::MAX; i++) {
+                const PadState& ps = g_pads.pad(i);
+                if (!ps.connected) continue;
+                pl.on = true;
+                if (std::fabs(ps.raw_stick) > std::fabs(pl.stick)) pl.stick = ps.raw_stick;
+                pl.trigger = std::max(pl.trigger, ps.raw_trigger);
+            }
+            Frontend::PadLive& pad_shown = frontend.pad_live;
+            if (pl.on != pad_shown.on || std::fabs(pl.stick - pad_shown.stick) > 0.004f || std::fabs(pl.trigger - pad_shown.trigger) > 0.004f) {
+                pad_shown = pl;
+                frontend.invalidate();
+            }
+        }
         if (frontend.active()) {   // OPTIONS > CONTROLS: the car's keys, or the gamepads' buttons when a pad
             // drives the menu (the device listening while it does), with what is held now
             bool pad = bind_prompt().on ? bind_pad_shown : bind_shows_pad(frontend.pad_prompts);
@@ -2103,6 +2190,15 @@ int main(int argc, char** argv) {
                     if (w->state->time >= shown_time) break;
                 }
             }
+        } else if (prepared && !interpolating && sync_locked && ready && ready->serial > taken_serial) {
+            // SYNC TO MONITOR: each frame in turn, one per refresh. The newest at once
+            // showed a frame twice and left the next out whenever one was made ready
+            // just after this loop looked (a heavier scene); in turn it is only a
+            // refresh later. At most one waits behind it: more are left out
+            std::vector<std::shared_ptr<Prepared>> in_turn;
+            for (auto& w : waiting)
+                if (!built || w->state->frame >= built->frame) in_turn.push_back(w);   // (not those made before a switch)
+            next_ready = in_turn.empty() ? ready : in_turn.size() > 2 ? in_turn[in_turn.size() - 2] : in_turn.front();
         } else if (prepared && !interpolating && ready && ready->serial > taken_serial) {
             next_ready = ready;   // without interpolation, the newest at once
         }
@@ -2410,6 +2506,8 @@ int main(int argc, char** argv) {
                    (unsigned long long)shown, scene->polygons, scene->moving, scene->vertices.size());
             break;
         }
+        static bool first_picture = true;   // (presents restarts every second)
+        if (first_picture) first_picture = false, boot_log("first picture on screen");
         presents++;
         scene_total += scene_seconds;
         ULONGLONG now = GetTickCount64();
@@ -2501,6 +2599,7 @@ int main(int argc, char** argv) {
     if (g_opt.replay.empty())
         for (int i = 0; i < 100 && !g_parked; i++) Sleep(10);   // a frame takes ~17 ms; 1 s is plenty
     g_audio.stop();
+    backup_ram_save();
     stats_save();
     fflush(stdout);
     ui.shutdown();

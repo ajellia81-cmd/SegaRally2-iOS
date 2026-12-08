@@ -36,6 +36,10 @@ extern uint64_t g_diff_frame;
 
 // Devices shared with the window thread
 extern Eeprom93C46 g_eeprom;
+// Backup RAM (the records): save/backup.bin, loaded before the game thread
+// starts on a normal launch (app.cpp); backup_ram_save() at exit
+void backup_ram_load(const std::string& path);
+void backup_ram_save();
 extern SoundBoard g_sound;
 extern AudioOut g_audio;
 extern AutoInput g_auto;
@@ -79,6 +83,12 @@ extern std::atomic<float> g_wide_view, g_wide_applied;
 extern std::atomic<bool> g_hold;        // menus: the game stands still while set
 extern std::atomic<bool> g_quit, g_parked;   // shutdown handshake: ask, then wait for the park
 extern std::atomic<uint64_t> g_game_busy_us, g_game_frames;   // CPU time of the game thread, read once a second
+// SYNC TO MONITOR (OPTIONS > DISPLAY): while app.cpp sets g_sync_monitor (a
+// monitor at about 57.5 Hz, MOTION ORIGINAL, VSYNC), the game runs one frame per
+// refresh, each started by game_refresh_tick() as an image reaches the screen,
+// instead of on its own 57.524 Hz clock (runtime.cpp, pace_frame)
+extern std::atomic<bool> g_sync_monitor;
+void game_refresh_tick();
 
 // What the game drew: the last closed 3D frame and the 2D layer memory of the
 // frame on screen, each behind its mutex

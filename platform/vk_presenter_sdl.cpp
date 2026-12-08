@@ -21,6 +21,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <sys/stat.h>
 
 #include "dlss.h"
 
@@ -137,6 +138,63 @@ VkShaderModule VkPresenter::shader_module(const uint32_t* code, size_t bytes) co
 // iOS port: the phone's screen only (no window mode, no display modes to pick)
 void VkPresenter::set_mode(int, int, int) {}
 
+// The pipeline cache (vk_presenter.h), as the Windows presenter's: kept for
+// this GPU and driver only
+static bool cache_matches(const std::vector<uint8_t>& data, const VkPhysicalDeviceProperties& props) {
+    if (data.size() < 16 + VK_UUID_SIZE) return false;
+    uint32_t head[4];
+    memcpy(head, data.data(), sizeof(head));
+    return head[0] >= 16 + VK_UUID_SIZE && head[0] <= data.size() && head[1] == VK_PIPELINE_CACHE_HEADER_VERSION_ONE &&
+           head[2] == props.vendorID && head[3] == props.deviceID &&
+           !memcmp(data.data() + 16, props.pipelineCacheUUID, VK_UUID_SIZE);
+}
+
+void VkPresenter::save_pipeline_cache() {
+    if (!pipeline_cache_ || pipeline_cache_file_.empty()) return;
+    size_t size = 0;
+    if (vkGetPipelineCacheData(device_, pipeline_cache_, &size, nullptr) != VK_SUCCESS || size == 0) return;
+    if (size != pipeline_cache_saved_) {
+        std::vector<uint8_t> data(size);
+        if (vkGetPipelineCacheData(device_, pipeline_cache_, &size, data.data()) != VK_SUCCESS) return;
+        if (size_t slash = pipeline_cache_file_.find_last_of('/'); slash != std::string::npos)
+            mkdir(pipeline_cache_file_.substr(0, slash).c_str(), 0755);
+        std::string tmp = pipeline_cache_file_ + ".tmp";   // (written aside, then moved over)
+        FILE* f = fopen(tmp.c_str(), "wb");
+        if (!f) return;
+        bool ok = fwrite(data.data(), 1, size, f) == size;
+        ok = fclose(f) == 0 && ok;
+        if (ok && rename(tmp.c_str(), pipeline_cache_file_.c_str()) == 0) pipeline_cache_saved_ = size;
+        else {
+            remove(tmp.c_str());
+            return;
+        }
+    }
+    if (shaders_now_ && shaders_now_ != shaders_kept_ && pipeline_cache_saved_)
+        if (FILE* f = fopen((pipeline_cache_file_ + ".for").c_str(), "w")) {
+            fprintf(f, "%016llx\n", static_cast<unsigned long long>(shaders_now_));
+            fclose(f);
+            shaders_kept_ = shaders_now_;
+        }
+}
+
+bool VkPresenter::pipelines_kept(uint64_t shaders) {
+    shaders_now_ = shaders;
+    if (!shaders_kept_ && !pipeline_cache_file_.empty())
+        if (FILE* f = fopen((pipeline_cache_file_ + ".for").c_str(), "r")) {
+            unsigned long long kept = 0;
+            if (fscanf(f, "%llx", &kept) == 1) shaders_kept_ = kept;
+            fclose(f);
+        }
+    return shaders && shaders == shaders_kept_ && pipeline_cache_saved_ > 0;
+}
+
+// The Windows wait picture (wait_picture.cpp): none here, the splash covers start-up
+void VkPresenter::show_wait(const char*, float) {}
+bool VkPresenter::pump_loading() { return pump(); }
+nico::WaitSpinner::~WaitSpinner() {}
+void nico::WaitSpinner::show(void*, bool) {}
+void nico::WaitSpinner::stop() {}
+
 RECT VkPresenter::monitor_rect() const {
     RECT rc{};
     GetClientRect(hwnd_, &rc);
@@ -179,7 +237,7 @@ void VkPresenter::update_size() {
     compat_set_window(hwnd_, pixel_w_, pixel_h_);
 }
 
-bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) {
+bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, int, int, int) {
     (void)with_ngx;   // no NVIDIA NGX here
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");   // touches arrive as touches only
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
@@ -410,6 +468,38 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     if (!check(vkCreateDevice(gpu_, &dci, nullptr, &device_), "vkCreateDevice")) return false;
     volkLoadDevice(device_);
     vkGetDeviceQueue(device_, queue_family_, 0, &queue_);
+
+    // Pipelines compiled in earlier runs (set_pipeline_cache_file), as the
+    // Windows presenter keeps them
+    {
+        VkPhysicalDeviceProperties props;
+        vkGetPhysicalDeviceProperties(gpu_, &props);
+        std::vector<uint8_t> data;
+        if (FILE* f = pipeline_cache_file_.empty() ? nullptr : fopen(pipeline_cache_file_.c_str(), "rb")) {
+            fseek(f, 0, SEEK_END);
+            long size = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            if (size > 0) {
+                data.resize(size_t(size));
+                if (fread(data.data(), 1, data.size(), f) != data.size()) data.clear();
+            }
+            fclose(f);
+        }
+        if (!data.empty() && !cache_matches(data, props)) {
+            printf("[vulkan] %s is from another GPU or driver: compiling the pipelines again\n", pipeline_cache_file_.c_str());
+            data.clear();
+        }
+        VkPipelineCacheCreateInfo cci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+        cci.initialDataSize = data.size();
+        cci.pInitialData = data.empty() ? nullptr : data.data();
+        if (vkCreatePipelineCache(device_, &cci, nullptr, &pipeline_cache_) != VK_SUCCESS && !data.empty()) {
+            cci.initialDataSize = 0;
+            cci.pInitialData = nullptr;
+            vkCreatePipelineCache(device_, &cci, nullptr, &pipeline_cache_);
+        } else {
+            pipeline_cache_saved_ = data.size();
+        }
+    }
 
     VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -790,6 +880,8 @@ void VkPresenter::shutdown() {
     if (device_) {
         vkDeviceWaitIdle(device_);
         destroy_swapchain();
+        save_pipeline_cache();
+        if (pipeline_cache_) vkDestroyPipelineCache(device_, pipeline_cache_, nullptr);
         vkDestroyDevice(device_, nullptr);
     }
     if (surface_) vkDestroySurfaceKHR(instance_, surface_, nullptr);

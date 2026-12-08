@@ -2,6 +2,7 @@
 
 #include "bindings.h"
 #include "wheel.h"
+#include "../ui/frontend_settings.h"   // pad_steer, pad_pedal
 
 #include <algorithm>
 #include <cmath>
@@ -21,7 +22,6 @@ void platform_pad_rumble_ready();
 namespace {
 
 constexpr float STICK_DEAD = 0.15f;   // the menus' (and the old steering's)
-constexpr float STEER_DEAD = 0.04f;   // the steering's: Supermodel's is 3%
 constexpr float TRIGGER_DOWN = 0.35f;
 constexpr float TRIGGER_UP = 0.2f;          // a held trigger is let go below this
 constexpr double BUTTON_SETTLE = 0.04;      // seconds a button stays down after the pad says up
@@ -180,13 +180,16 @@ void Gamepads::poll(int rumble, bool focused, bool menu) {
                 if (input_down(in[k])) return true;
             return false;
         };
+        // A trigger's travel as the pedal's: TRIGGER DEAD ZONE and TRIGGER SENSITIVITY
+        // (pad_pedal; the defaults, 19 % and 100 %: the trigger's travel as it is, as before)
+        auto pedal = [&](float t) { return pad_pedal(t, trigger_dead, trigger_sens); };
         auto act_pedal = [&](int a) {
             const int* in = bind_pad(a);
             float v = 0;
             for (int k = 0; k < BIND_SLOTS; k++) {
                 if (in[k] == PAD_LT || in[k] == PAD_RT) {
                     float t = std::clamp(axis(p, in[k] == PAD_LT ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), 0.0f, 1.0f);
-                    v = std::max(v, t < 0.04f ? 0.0f : t);
+                    v = std::max(v, pedal(t));
                 } else if (input_down(in[k])) {
                     v = 1;
                 }
@@ -194,6 +197,8 @@ void Gamepads::poll(int rumble, bool focused, bool menu) {
             return v;
         };
 
+        st.raw_stick = std::clamp(axis(p, SDL_GAMEPAD_AXIS_LEFTX), -1.0f, 1.0f);
+        st.raw_trigger = std::clamp(std::max(axis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER), axis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)), 0.0f, 1.0f);
         if (!focused || menu) {
             st.view = st.handbrake = false;
             st.steer = st.gas = st.brake = 0;
@@ -248,8 +253,11 @@ void Gamepads::poll(int rumble, bool focused, bool menu) {
             st.start = pressed(SDL_GAMEPAD_BUTTON_START);
             st.back = pressed(SDL_GAMEPAD_BUTTON_BACK);
             // Steering: the left stick's x, straight (as Supermodel: a dead
-            // zone of a few percent, the wheel's angle following the stick's,
-            // the whole lock at the edge). SR2_STICK_CURVE=1: the response
+            // zone of a few percent, the wheel's angle following the stick's).
+            // STICK DEAD ZONE and STEERING SENSITIVITY: from the dead zone to
+            // steer_full_at the game's whole lock (80 of the 127 sent), the rest
+            // further still (nothing more to the game, as before these options:
+            // 4 %, straight to 127 at 98 %). SR2_STICK_CURVE=1: the response
             // before (a 15% dead zone, gentle near the centre, steep at the edge)
             static const bool curve = getenv("SR2_STICK_CURVE") && atoi(getenv("SR2_STICK_CURVE")) == 1;
             float sx = axis(p, SDL_GAMEPAD_AXIS_LEFTX);
@@ -259,7 +267,7 @@ void Gamepads::poll(int rumble, bool focused, bool menu) {
                 t = m < STICK_DEAD ? 0.0f : std::min((m - STICK_DEAD) / (0.95f - STICK_DEAD), 1.0f);
                 t *= 0.35f + 0.65f * t;
             } else {
-                t = m < STEER_DEAD ? 0.0f : std::min((m - STEER_DEAD) / (0.98f - STEER_DEAD), 1.0f);
+                t = pad_steer(m, stick_dead, steer_sens);
             }
             st.steer = sx < 0 ? -t : t;
             // The steering's buttons (OPTIONS > CONTROLS; the d-pad by
