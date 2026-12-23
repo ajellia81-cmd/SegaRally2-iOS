@@ -29,7 +29,8 @@ public:
     enum class Action { None, StartArcade, Resume, Quit, ToggleFullscreen, SettingsChanged,
                         QuitToMenu, StartDebug, DisplayChanged, Restart,
                         WheelRow, WheelCancel, WheelChoose, WheelClear,
-                        BindRow, BindKey, BindClear, CancelPlay };   // BindRow / BindClear: CONTROLS' key row bind_row; BindKey: bind_vk pressed while it listens   // WheelRow: WHEEL tab row wheel_row, with wheel_dir   // Restart: RESTART NOW   // DisplayChanged: MODE / RESOLUTION to the window
+                        BindRow, BindKey, BindClear, CancelPlay,
+                        StartVersus, PhotoMode };   // StartVersus: PLAY > 2 PLAYERS (app.cpp: the game starts again as a versus)     // BindRow / BindClear: CONTROLS' key row bind_row; BindKey: bind_vk pressed while it listens   // WheelRow: WHEEL tab row wheel_row, with wheel_dir   // Restart: RESTART NOW   // DisplayChanged: MODE / RESOLUTION to the window
 
     bool init(const std::string& font_dir);
     void shutdown();
@@ -43,6 +44,7 @@ public:
     void open_splash();
     bool splash() const { return screen_ == Screen::Splash; }
     // The menu is over the frozen game (pause and its settings)
+    bool photo_offered = true;   // PHOTO MODE in the pause: a race is on (not in a versus)
     bool over_game() const { return screen_ == Screen::Pause || (screen_ == Screen::Options && options_from_pause_); }
     // The pause settings stand on the game blurred on the GPU (ui_overlay): a
     // lighter shade then, as OPTIONS over the blurred backdrop. App sets it
@@ -62,6 +64,7 @@ public:
     // the other way round): kept as they are, saved with these (app.cpp)
     FrontendSettings other;
     bool arcade = false;    // ARCADE ORIGINAL is running: no main menu, a pause of its own
+    bool versus = false;    // a 2 PLAYERS copy: always PC EDITION, so its settings have no EXPERIENCE section
     int aa_at_launch = 0;   // anti-aliasing the renderer was started with
     int scale_at_launch = 100;   // RENDER SCALE the renderer was started with
     std::vector<std::pair<int, int>> resolutions;   // the monitor's (app.cpp, VkPresenter::display_modes)
@@ -126,6 +129,10 @@ public:
     // LOADING in PLAY's place, nothing to choose; Esc (the pad's B or BACK,
     // the right button) gives it up (Action::CancelPlay, app.cpp)
     bool starting = false;
+    // The same look while the game restarts into or out of a versus (app.cpp's curtain):
+    // its hint instead of the usual one, and a bar of how far the new copy has got (0..1; < 0 none)
+    std::wstring loading_hint;
+    float loading_progress = -1;
 
     // DEBUG (testing): a practice race of any course with any car. StartDebug
     // reads debug_choice = course | car << 4 | transmission << 8 (runtime.cpp, debug_jump_frame)
@@ -152,13 +159,13 @@ public:
 private:
     enum Id {
         PLAY, OPTIONS, QUIT, BACK, RESUME, SETTINGS, QUIT_TO_MENU, TABS,
-        RECORDS, ARCADE, GHOST,   // ARCADE, GHOST: PLAY's page
-        PAUSE_CREDIT, PAUSE_QUIT, PAUSE_RESTORE, PC_EDITION,   // ARCADE ORIGINAL's pause: FREE PLAY / COIN, QUIT GAME,
+        RECORDS, ARCADE, GHOST, VERSUS,   // ARCADE, GHOST, VERSUS: PLAY's page
+        PHOTO, PAUSE_CREDIT, PAUSE_QUIT, PAUSE_RESTORE, PC_EDITION,   // ARCADE ORIGINAL's pause: FREE PLAY / COIN, QUIT GAME,
                                                                // RESTORE ORIGINAL, BACK TO PC EDITION
         REC_ROW,                  // a row of RECORDS (nothing to change)
         DEBUG, DEBUG_COURSE, DEBUG_CAR, DEBUG_GEARS, DEBUG_TIME, DEBUG_GO,
         OPT_QUALITY,   // (no row: the first of the option ids, the ones >= it are options)
-        OPT_DISPLAY, OPT_VOLUME, OPT_MUSIC, OPT_SPEAKERS, OPT_REAR, OPT_SAMPLES, OPT_AA, OPT_HAZE, OPT_BLOOM, OPT_AO, OPT_SUN, OPT_SHADOWS, OPT_CAR_PROBES, OPT_CAR_SHADOWS, OPT_HDR, OPT_SHARPEN, OPT_HUD, OPT_LIVERIES,
+        OPT_DISPLAY, OPT_VOLUME, OPT_MUSIC, OPT_SPEAKERS, OPT_REAR, OPT_SAMPLES, OPT_AA, OPT_HAZE, OPT_BLOOM, OPT_AO, OPT_SUN, OPT_SHADOWS, OPT_CAR_PROBES, OPT_CAR_SHADOWS, OPT_HDR, OPT_SHARPEN, OPT_SPEED_BLUR, OPT_HUD, OPT_LIVERIES,
         OPT_SAT, OPT_GAMMA, OPT_MOTION, OPT_VIBRATION, OPT_RT, OPT_MENU_MUSIC, OPT_REFLECT, OPT_GI, OPT_DUST, OPT_OBJECTS, OPT_TELEMETRY, OPT_TELEMETRY_FORMAT, OPT_SYNC_MONITOR,
         OPT_CONNECTED, OPT_TRIGGERS, OPT_PROMPTS, OPT_STICK_DEAD, OPT_STEER_SENS, OPT_TRIGGER_DEAD, OPT_TRIGGER_SENS, OPT_RESOLUTION, OPT_SCALE, OPT_VSYNC, OPT_MAXFPS, OPT_BGFPS,
         OPT_EXPERIENCE, OPT_ASPECT, OPT_ARCADE_ASPECT, OPT_HUD_AREA,
@@ -379,6 +386,8 @@ private:
 #endif
         return screen_ == Screen::Records ? RECORD_TAB_COUNT : TAB_COUNT;
     }
+    // The first section shown: a versus starts at DISPLAY (EXPERIENCE hidden: it is always PC EDITION)
+    int tab_first() const { return screen_ != Screen::Records && versus ? int(EXPERIENCE_TAB) + 1 : 0; }
     // Records: the rows of the open tab and the first one shown
     struct RecordRow {
         std::wstring label, detail, value;

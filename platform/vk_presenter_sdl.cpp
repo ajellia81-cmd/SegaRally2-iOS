@@ -237,7 +237,11 @@ void VkPresenter::update_size() {
     compat_set_window(hwnd_, pixel_w_, pixel_h_);
 }
 
-bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, int, int, int) {
+bool VkPresenter::shown() const { return window_ != nullptr; }
+void VkPresenter::show(bool) {}   // (the window is on screen from init)
+void VkPresenter::set_rect(int, int, int, int) {}   // (a PC window's place: the iOS screen is the window)
+
+bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, int, int, int, bool) {
     (void)with_ngx;   // no NVIDIA NGX here
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");   // touches arrive as touches only
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");

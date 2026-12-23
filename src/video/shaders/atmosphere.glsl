@@ -46,6 +46,9 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     // y how much of the fill a car in the shade keeps, z how much of its paint's sheen,
     // w the share of its sun it takes back as sky light there
     vec4 car_shadow;
+    // PHOTO MODE's free camera (r3d.vert): cam0 xyz where it is; cam1 cos and sin of its yaw, cos and sin of its pitch
+    vec4 cam0;
+    vec4 cam1;
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 

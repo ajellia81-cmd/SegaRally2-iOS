@@ -49,6 +49,8 @@ layout(location = 12) flat out vec4 vpo_fog_color;
 layout(location = 13) flat out vec4 vpo_params;
 layout(location = 14) flat out vec4 vpo_quality;
 
+#define ATMOSPHERE_BINDING 2
+#include "atmosphere.glsl"
 #ifdef RAY_TRACING
 layout(set = 0, binding = 0) uniform usampler2D texture_ram;
 #ifdef SR2_MOBILE   // iOS port: pictures and one sampler apart (Metal holds few samplers)
@@ -59,8 +61,6 @@ layout(set = 0, binding = 3) uniform sampler replacement_smp;
 layout(set = 0, binding = 1) uniform sampler2D replacements[];
 #define REPL(i) replacements[i]
 #endif
-#define ATMOSPHERE_BINDING 2
-#include "atmosphere.glsl"
 #define RT_SET 0
 #include "raytrace.glsl"
 
@@ -131,13 +131,26 @@ void main() {
     // the projection's places that are otherwise 0 when column 0 row 3 says
     // so (R3DRenderer: R3DScene::proj_at; the attract's camera zooms every frame)
     mat4 lens = vp.proj, lens_before = vp.proj;
-    if (vp.proj[0][3] == 1.0) {
+    if (vp.proj[0][3] >= 1.0) {
         lens[0][1] = 0.0, lens[0][2] = 0.0, lens[0][3] = 0.0, lens[1][0] = 0.0, lens[1][2] = 0.0;
         lens_before = lens;
         lens_before[0][0] = vp.proj[0][1], lens_before[1][1] = vp.proj[0][2], lens_before[2][0] = vp.proj[1][0], lens_before[2][1] = vp.proj[1][2];
     }
-    gl_Position = lens * vec4(pos, 1.0);
-    vec4 before = lens_before * vec4(mix(in_prev, in_pos, vp.params.w), 1.0);
+    vec3 seen = pos, seen_before = mix(in_prev, in_pos, vp.params.w);
+    // PHOTO MODE (column 0 row 3): 2 this viewport is seen from the free camera, 3 it stays where it is; in both
+    // the game stands still (no motion vectors)
+    if (vp.proj[0][3] == 2.0) {
+        // FREE CAMERA: the picture as seen from the moved and turned camera. Only the screen position moves
+        // (view_pos stays the game camera's, so the light, the fog and the shadows are as they were)
+        for (int i = 0; i < 2; i++) {
+            vec3 q = (i == 0 ? pos : seen_before) - atm.cam0.xyz;
+            q = vec3(atm.cam1.x * q.x - atm.cam1.y * q.z, q.y, atm.cam1.y * q.x + atm.cam1.x * q.z);   // yaw
+            q = vec3(q.x, atm.cam1.z * q.y + atm.cam1.w * q.z, -atm.cam1.w * q.y + atm.cam1.z * q.z);  // pitch
+            if (i == 0) seen = q; else seen_before = q;
+        }
+    }
+    gl_Position = lens * vec4(seen, 1.0);
+    vec4 before = vp.proj[0][3] >= 2.0 ? gl_Position : lens_before * vec4(seen_before, 1.0);
     clip_now = gl_Position;
     clip_before = before;
     dust_light = vec4(0.0, 0.0, 0.0, 1.0);

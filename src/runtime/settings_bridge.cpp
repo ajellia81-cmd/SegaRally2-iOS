@@ -5,6 +5,7 @@
 #include "../ui/frontend_settings.h"
 
 const float BLOOM_STRENGTH[4] = {0.0f, 0.6f, 1.0f, 1.6f};
+const float SPEED_BLUR_STRENGTH[4] = {0.0f, 0.4f, 0.75f, 1.3f};
 
 void options_from_settings(Options& o, const FrontendSettings& ini) {
     o.volume = float(ini.volume);
@@ -32,6 +33,7 @@ void options_from_settings(Options& o, const FrontendSettings& ini) {
     o.dust = ini.dust;
     o.object_distance = ini.object_distance;
     o.sharpen = ini.sharpen;
+    o.speed_blur = SPEED_BLUR_STRENGTH[ini.speed_blur];
     o.classic_hud = !ini.hd_hud;
     o.classic_liveries = !ini.hd_liveries;
     o.arcade = ini.experience == 1;
@@ -82,6 +84,7 @@ void settings_from_options(FrontendSettings& s, const Options& o) {
     s.dust = o.dust;
     s.object_distance = std::clamp((o.object_distance + 25) / 50 * 50, 100, 250);
     s.sharpen = o.sharpen;
+    s.speed_blur = o.speed_blur <= 0 ? 0 : o.speed_blur < 0.6f ? 1 : o.speed_blur < 1.0f ? 2 : 3;
     s.hd_hud = !o.classic_hud;
     s.hd_liveries = !o.classic_liveries;
     if (o.difficulty >= 0) s.difficulty = o.difficulty;

@@ -7,6 +7,7 @@
 // into the swapchain image with letterboxing.
 #pragma once
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -80,6 +81,18 @@ public:
     // see text_hd.h) and the fade offset applied to them
     void add_overlays(const std::vector<RgbaImage>& images);
     void set_overlay_brightness(float brightness) { overlay_brightness_ = brightness; }
+    // FREE CAMERA (PHOTO MODE; not in the original): the 3D picture seen from another place: moved by (x, y, z) in the
+    // game camera's own axes (x right, y up, z backwards) and turned by yaw/pitch (radians, positive: right, up).
+    // The game only draws what its camera sees, so the further it goes the more holes show. `still`: the game stands
+    // still (no motion vectors, or the anti-aliasing smears the picture along the last frame's movement); `moved`: the
+    // camera has left the game's own. The HUD's small 3D viewports are never moved; `hide_small`: not drawn either
+    void set_free_camera(bool still, bool moved, bool hide_small, float x, float y, float z, float yaw, float pitch) {
+        cam_still_ = still, cam_on_ = still && moved, cam_hide_small_ = hide_small;
+        cam_[0] = x, cam_[1] = y, cam_[2] = z, cam_[3] = 0.0f;
+        cam_[4] = std::cos(yaw), cam_[5] = -std::sin(yaw), cam_[6] = std::cos(pitch), cam_[7] = std::sin(pitch);
+    }
+    // SPEED BLUR (not in the original): the sides of the 3D picture blurred towards the middle, 0 none, HIGH 1.3
+    void set_speed_blur(float amount) { speed_blur_ = std::clamp(amount, 0.0f, 2.0f); }
     // Backdrop replacement pictures, and with every set_layers which one each
     // back layer pixel shows (TileGen::SKY_COORDS_W x SKY_COORDS_H BGRA texels)
     void add_sky_pictures(const std::vector<RgbaImage>& images);
@@ -268,6 +281,9 @@ private:
     // written to alpha_out_, which the composition uses, then kept in alpha_history_
     Image alpha_out_, alpha_history_;
     bool alpha_history_valid_ = false;
+    bool cam_still_ = false, cam_on_ = false, cam_hide_small_ = false;   // (PHOTO MODE: set_free_camera)
+    float cam_[8] = {0, 0, 0, 0, 1, 0, 1, 0};
+    float speed_blur_ = 0;
     Image glow_, glow_ms_;      // bloom source written by the 3D pass (glow_ms_: MSAA, resolved into glow_)
     Image bloom_a_, bloom_b_, bloom_c_;   // bloom at a quarter of the size: reduced and blurred (wide in bloom_a_, tight in bloom_c_)
     float bloom_strength_ = 0;

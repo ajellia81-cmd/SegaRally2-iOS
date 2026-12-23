@@ -26,3 +26,4 @@ third_party/menu/
 
 # iOS port: the ROM is fetched at build time (a release asset), never committed
 rom/
+/photos/

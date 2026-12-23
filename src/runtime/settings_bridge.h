@@ -6,6 +6,7 @@
 
 struct FrontendSettings;
 
+extern const float SPEED_BLUR_STRENGTH[4];   // the same levels -> Options::speed_blur
 extern const float BLOOM_STRENGTH[4];   // menu levels OFF, LOW, MEDIUM, HIGH -> Options::bloom
 
 // The graphics, sound and display options the menu keeps (the controls are

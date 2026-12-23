@@ -59,7 +59,8 @@ void VkPresenter::save_pipeline_cache() {
         if (size_t slash = pipeline_cache_file_.find_last_of("/\\"); slash != std::string::npos)
             CreateDirectoryA(pipeline_cache_file_.substr(0, slash).c_str(), nullptr);
         // Written aside and then moved over: a run cut short leaves the old file whole
-        std::string tmp = pipeline_cache_file_ + ".tmp";
+        // (aside under this process' own name: a versus' two copies may save at once)
+        std::string tmp = pipeline_cache_file_ + "." + std::to_string(GetCurrentProcessId()) + ".tmp";
         FILE* f = fopen(tmp.c_str(), "wb");
         if (!f) return;
         bool ok = fwrite(data.data(), 1, size, f) == size;
@@ -327,6 +328,17 @@ void VkPresenter::set_mode(int mode, int w, int h) {
     }
 }
 
+void VkPresenter::set_rect(int x, int y, int w, int h) {
+    restore_display();
+    if (!fullscreen_) GetWindowPlacement(hwnd_, &placement_);
+    SetWindowLongA(hwnd_, GWL_STYLE, GetWindowLongA(hwnd_, GWL_STYLE) & ~WS_OVERLAPPEDWINDOW);
+    SetWindowPos(hwnd_, HWND_TOP, x, y, w, h, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    mode_ = 1;
+    fullscreen_ = true;
+    resized_ = true;
+    printf("[display] borderless window at %d,%d, %dx%d\n", x, y, w, h);
+}
+
 RECT VkPresenter::monitor_rect() const {
     MONITORINFO mi{sizeof(mi)};
     GetMonitorInfoA(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTOPRIMARY), &mi);
@@ -367,7 +379,18 @@ std::vector<std::pair<int, int>> VkPresenter::display_modes() const {
     return usual;
 }
 
-bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, int mode, int mode_w, int mode_h) {
+void VkPresenter::show(bool activate) {
+    if (!hwnd_ || IsWindowVisible(hwnd_)) return;
+    if (getenv("LW_BACKGROUND"))   // (a test's: behind all the others, never the keyboard)
+        SetWindowPos(hwnd_, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    else if (activate) {
+        ShowWindow(hwnd_, SW_SHOW);
+        SetForegroundWindow(hwnd_);
+    } else ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+}
+
+bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, int mode, int mode_w, int mode_h,
+                       bool hidden) {
     double step = qpc_seconds();   // [boot] sub-steps
     HINSTANCE inst = GetModuleHandleA(nullptr);
     WNDCLASSA wc{};
@@ -386,18 +409,22 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, 
     // Debugging aid: LW_BACKGROUND, the window behind all the others, never
     // taking the keyboard (test runs while somebody is using the computer)
     static const bool background = getenv("LW_BACKGROUND") != nullptr;
+    // Debugging aid: SR2_WINDOW_POS, the window there (e.g. -30000,0: out of sight) from the start,
+    // made there unseen and only then shown (never a moment at the usual place on the screen)
+    int at_x = CW_USEDEFAULT, at_y = CW_USEDEFAULT;
+    bool placed = false;
+    if (const char* at = getenv("SR2_WINDOW_POS")) placed = sscanf(at, "%d,%d", &at_x, &at_y) == 2;
+    if (!placed) at_x = at_y = CW_USEDEFAULT;
     // Created hidden: placed and in its MODE first, then shown (painted black)
     hwnd_ = CreateWindowExA(background ? WS_EX_NOACTIVATE : 0, wc.lpszClassName, title, WS_OVERLAPPEDWINDOW,
-                            CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst,
-                            nullptr);
+                            at_x, at_y, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     if (!hwnd_) return false;
-    if (const char* at = getenv("SR2_WINDOW_POS")) {   // debugging aid: the window there (e.g. -30000,0: out of sight)
-        int x = 0, y = 0;
-        if (sscanf(at, "%d,%d", &x, &y) == 2) SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-    }
+    if (placed) SetWindowPos(hwnd_, nullptr, at_x, at_y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowLongPtrA(hwnd_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
     if (mode != 0 || (mode_w > 0 && mode_h > 0)) set_mode(mode, mode_w, mode_h);
-    if (background) SetWindowPos(hwnd_, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if (hidden) {}   // (shown by show(), once in place and drawn)
+    else if (background) SetWindowPos(hwnd_, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    else if (placed) ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     else ShowWindow(hwnd_, SW_SHOW);
     UpdateWindow(hwnd_);   // its black now, not when the main loop first takes the messages
     pump_loading();

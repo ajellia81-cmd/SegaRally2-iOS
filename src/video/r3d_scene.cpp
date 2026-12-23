@@ -102,6 +102,7 @@ void R3DSceneBuilder::build_front(const R3DFrameState& state, R3DScene& out, Par
     node_key_ = 0;
     out.vertices.clear();
     out.backs.clear();
+    out.backs_packed = false;
     out.viewports.clear();
     out.frame = state.frame;
     out.polygons = 0;
@@ -1660,6 +1661,20 @@ void R3DSceneBuilder::apply_texture_pack(R3DScene& out) {
                                                  : (frame_slots_[tri[0].tex] = pack_->lookup(tri[0].tex, *texture_ram_));
         tri[0].replace = tri[1].replace = tri[2].replace = slot;
         if (tri[0].flags & R3D_CAR) pack_->dump_car(tri[0].tex, *texture_ram_);
+    }
+}
+
+// PHOTO MODE's free camera sees the back faces too (R3DScene::backs): their replacement slots, only then
+void R3DSceneBuilder::pack_backs(R3DScene& out, TexturePack* pack, R3DTextureRam& ram) {
+    out.backs_packed = true;
+    if (!pack || !pack->active()) return;
+    std::unordered_map<uint32_t, uint32_t> slots;
+    for (size_t i = 0; i + 2 < out.backs.size(); i += 3) {
+        R3DVertex* tri = &out.backs[i];
+        if (!(tri[0].flags & R3D_TEXTURED) || (tri[0].flags & R3D_OWN_TEXTURE)) continue;
+        auto it = slots.find(tri[0].tex);
+        uint32_t slot = it != slots.end() ? it->second : (slots[tri[0].tex] = pack->lookup(tri[0].tex, ram));
+        tri[0].replace = tri[1].replace = tri[2].replace = slot;
     }
 }
 

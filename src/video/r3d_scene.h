@@ -122,6 +122,7 @@ struct R3DScene {
     // shadow otherwise had holes where the sun's rays left the car through
     // its sides turned away from the camera
     std::vector<R3DVertex> backs;
+    bool backs_packed = false;   // pack_backs has run on them (PHOTO MODE)
     uint64_t frame = 0;
     size_t polygons = 0;
     size_t moving = 0;   // vertices whose position changed since the previous frame
@@ -161,6 +162,7 @@ public:
     };
     void build_front(const R3DFrameState& state, R3DScene& out, Part& part);
     void build_back(R3DScene& out, Part& part);
+    void pack_backs(R3DScene& out, TexturePack* pack, R3DTextureRam& ram);
     // The models drawn by the last build (its back half), per viewport in build order (R3DViewport::build_index)
     const std::vector<std::vector<R3DInstance>>& instances() const { return link_instances_; }
     // Removes the black cinematic bars the game draws over the scene

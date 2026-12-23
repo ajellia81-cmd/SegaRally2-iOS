@@ -67,6 +67,7 @@ struct Options {
                                      // objects (spectators, cameramen, signs, cones...) are put in the
                                      // scene from; the arcade's is 100 (game_hooks.cpp)
     bool sharpen = true;             // --no-sharpen: no sharpening of the 3D image
+    float speed_blur = 0;            // SPEED BLUR: how much the sides of the picture blur at speed (0 = off)
     bool soft = true;                // --no-soft: hard edges where translucent effects meet geometry
     bool shadows = true;             // --no-shadows: no sun shadows
     bool car_probes = true;          // --no-car-probes: the cars do not darken in the shade (CAR LIGHT PROBES off)
@@ -88,6 +89,13 @@ struct Options {
     int aim_x = 128, aim_y = 128;
     std::string diff;                // --diff FN@FRAME
     std::vector<std::string> traces; // --trace A,B,... (each occurrence)
+    // Linked cabinets (link_board.h), a copy of the program each: experimental
+    std::string link;                // --link N/M: this is cabinet N (1 the MASTER) of M on the link
+    std::string link_name = "sr2link";   // --link-name: the link's name, the same in every copy
+    // Versus on one PC (experimental): two linked copies of the program, a window each
+    bool versus = false;             // --versus: this copy is player 1 and starts player 2's (app.cpp)
+    int player = 0;                  // --player N: this copy is player N of a versus (1, 2); 0: not one
+    std::string window_rect;         // --window X,Y,W,H: a borderless window at that place of the desktop
 };
 
 // Handler for options the table does not know (a module with options of its

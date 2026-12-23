@@ -34,9 +34,17 @@ public:
     // with_ngx: also enables the Vulkan extensions NVIDIA's NGX features (DLSS,
     // DLAA) need: their list is fixed at device creation. mode, mode_w, mode_h:
     // the saved MODE and RESOLUTION (set_mode), applied before the window shows,
-    // so it opens black and as it will stay (not a white window, then full screen)
+    // so it opens black and as it will stay (not a white window, then full screen).
+    // hidden: the window is left unseen, for show() once it is in place and drawn
+    // (a versus: both halves appear at once, already there, instead of a window that moves)
     bool init(const char* title, int width, int height, bool with_ngx = false, int mode = 0, int mode_w = 0,
-              int mode_h = 0);
+              int mode_h = 0, bool hidden = false);
+    void show(bool activate);   // a hidden window (init) on screen; activate: in front, with the keyboard
+#ifdef _WIN32
+    bool shown() const { return hwnd_ && IsWindowVisible(hwnd_); }
+#else
+    bool shown() const;   // (platform/vk_presenter_sdl.cpp: the window is on screen from init)
+#endif
     void shutdown();
 
     // Processes window messages; returns false once it is closed
@@ -64,6 +72,9 @@ public:
     // the window stays as it is, a mode is only checked with Windows (CDS_TEST)
     void set_mode(int mode, int w, int h);
     int mode() const { return mode_; }
+    // A borderless window at that place of the desktop (a versus on one PC:
+    // a window a player, one above the other)
+    void set_rect(int x, int y, int w, int h);
     // VSYNC: on, FIFO (no tearing); off, MAILBOX if the driver has it, else
     // IMMEDIATE (less latency, may tear without G-SYNC / FreeSync)
     // ADAPTIVE: FIFO_RELAXED (a late picture goes out at once), FIFO without it
