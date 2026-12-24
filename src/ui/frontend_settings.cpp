@@ -102,6 +102,11 @@ void FrontendSettings::load(const char* path, const char* section) {
         else if (k == "telemetry_format") telemetry_format = v == "ogs-ts" || v == "ogs" ? 1 : 0;
     }
     fclose(f);
+#ifdef __APPLE__
+    // iOS port: choices its menu does not have (a file saved before they left)
+    if (aspect == 1 || aspect == 2) aspect = 0;
+    button_prompts = 0;
+#endif
 }
 
 std::string FrontendSettings::text(bool section) const {

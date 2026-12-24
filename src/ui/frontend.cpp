@@ -171,7 +171,7 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
     {OPT_SPEAKERS, AUDIO_TAB, L"SOUND"}, {OPT_SAMPLES, AUDIO_TAB},
     {OPT_CONNECTED, CONTROLS_TAB, L"DEVICES"},
     {OPT_BIND, CONTROLS_TAB, L"KEYS"},
-    {OPT_VIBRATION, CONTROLS_TAB, L"GAMEPAD"}, {OPT_PROMPTS, CONTROLS_TAB},
+    {OPT_VIBRATION, CONTROLS_TAB, L"GAMEPAD"},
     {OPT_STICK_DEAD, CONTROLS_TAB, L"STICK AND TRIGGERS"}, {OPT_STEER_SENS, CONTROLS_TAB}, {OPT_TRIGGER_DEAD, CONTROLS_TAB}, {OPT_TRIGGER_SENS, CONTROLS_TAB},
 #else
     {OPT_EXPERIENCE, EXPERIENCE_TAB, L"EDITION"}, {OPT_ARCADE_ASPECT, EXPERIENCE_TAB},
@@ -271,7 +271,9 @@ std::vector<Frontend::Item> Frontend::items() const {
 #ifndef __APPLE__   // (iOS port: 2 PLAYERS is PC only)
                 {VERSUS, L"2 PLAYERS", L"EXPERIMENTAL", L"Split screen on this PC: the arcade's link play, a half of the screen each"},
 #endif
+#ifndef __APPLE__   // (iOS port: not shown while it is only COMING SOON)
                 {GHOST, L"GHOST RACE", L"COMING SOON", L"Race against your own best lap (coming soon)", false},
+#endif
                 {BACK, L"BACK", L"", L"Return to the main menu"}};
     case Screen::Debug: {
         const wchar_t* lr = pad_prompts ? L"LEFT / RIGHT" : L"LEFT / RIGHT or ENTER";
@@ -288,7 +290,9 @@ std::vector<Frontend::Item> Frontend::items() const {
         if (arcade)   // ARCADE ORIGINAL: no main menu to go back to; its own entries last, as a group (draw_side_menu)
             items = {{RESUME, L"RESUME", L"", L"Back to the game"},
                     {SETTINGS, L"SETTINGS", L"", L"Display, sound, controls and the experience"},
+#ifndef __APPLE__   // (iOS port: an iPhone app does not quit itself)
                     {PAUSE_QUIT, L"QUIT GAME", L"", L"Close the game"},
+#endif
                     {PAUSE_CREDIT, L"CREDIT", settings.free_play ? L"FREE PLAY" : L"COIN",
                      settings.free_play ? L"START begins a game, no coin needed" : L"A coin per game (5 or BACK); START adds one"},
                     {PAUSE_RESTORE, L"RESTORE ORIGINAL", L"", L"The arcade's original settings (not the screen or the controls)"},
@@ -597,6 +601,18 @@ void Frontend::select(int index) {
 // dlss_available; FXAA only on one that cannot: with DLSS there it would only be worse and slower)
 static const int AA_ORDER[8] = {2, 7, 0, 1, 3, 4, 5, 6};
 
+// ASPECT's next value (AUTO, 32:9, 21:9, 16:9, 4:3)
+static int next_aspect(int a, int dir) {
+    do
+        a = (a + dir + 5) % 5;
+#ifdef __APPLE__   // (iOS port: on a phone's 2.17:1 screen 32:9 and 21:9 are the same as AUTO)
+    while (dir && (a == 1 || a == 2));
+#else
+    while (false);
+#endif
+    return a;
+}
+
 void Frontend::activate(const Item& it, int dir) {
     dirty_ = true;
     switch (it.id) {
@@ -622,9 +638,9 @@ void Frontend::activate(const Item& it, int dir) {
         settings.experience ^= 1;
         push(Action::SettingsChanged);
         break;
-    case OPT_ASPECT: settings.aspect = (settings.aspect + dir + 5) % 5; push(Action::SettingsChanged); break;
+    case OPT_ASPECT: settings.aspect = next_aspect(settings.aspect, dir); push(Action::SettingsChanged); break;
     case OPT_HUD_AREA: settings.hud_43 = !settings.hud_43; push(Action::SettingsChanged); break;
-    case OPT_ARCADE_ASPECT: arcade_side().aspect = (arcade_side().aspect + dir + 5) % 5; push(Action::SettingsChanged); break;
+    case OPT_ARCADE_ASPECT: arcade_side().aspect = next_aspect(arcade_side().aspect, dir); push(Action::SettingsChanged); break;
     case GHOST: break;                               // coming soon
     case VERSUS: push(Action::StartVersus); break;   // the game starts again as two linked copies (app.cpp)
     case OPTIONS: options_from_pause_ = false; tab_ = versus ? int(EXPERIENCE_TAB) + 1 : 0; open(Screen::Options); selected_ = 1; break;

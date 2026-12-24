@@ -377,6 +377,10 @@ const int* bind_pad(int act) { return lay().pad[std::clamp(act, 0, ACT_COUNT - 1
 void bind_pad_held(uint64_t mask) { g_pad_held = mask; }
 
 bool bind_shows_pad(bool menu_pad) {
+#ifdef __APPLE__
+    (void)menu_pad;
+    return true;   // (iOS port: the pads' buttons only, no keyboard's keys)
+#endif
     static int choice = -1;   // DEVICE chosen by hand: 0 the keyboard, 1 the gamepads (-1: as the menu)
     static bool menu_pad_was = false;
     if (menu_pad != menu_pad_was) choice = -1;   // the other device drives the menu now: its rows
@@ -389,6 +393,13 @@ bool bind_shows_pad(bool menu_pad) {
     return choice >= 0 ? choice == 1 : menu_pad;
 }
 
+// The DEVICE row ahead of the actions' (none on iOS)
+#ifdef __APPLE__
+static constexpr int DEVICE_ROWS = 0;
+#else
+static constexpr int DEVICE_ROWS = 1;
+#endif
+
 std::vector<WheelRow> bind_rows(bool pad) {
     expire();
     std::vector<WheelRow> rows;
@@ -400,7 +411,9 @@ std::vector<WheelRow> bind_rows(bool pad) {
     dev.hint = pad ? "The gamepads' buttons below (one layout for every pad). It follows what you use in the menu; "
                      "Left / Right show the keyboard's keys"
                    : "The keyboard's keys below. It follows what you use in the menu; Left / Right show the gamepads' buttons";
+#ifndef __APPLE__
     rows.push_back(dev);
+#endif
     for (int a : acts(pad)) {
         WheelRow r;
         r.group = group;
@@ -434,11 +447,11 @@ std::vector<WheelRow> bind_rows(bool pad) {
 }
 
 void bind_row_input(int row, bool pad) {
-    if (row == 0) {   // DEVICE: the other one's rows
+    if (row < DEVICE_ROWS) {   // DEVICE: the other one's rows
         g_device_toggle = true;
         return;
     }
-    row--;
+    row -= DEVICE_ROWS;
     std::vector<int> a = acts(pad);
     if (row < 0 || row > int(a.size())) return;
     if (row == int(a.size())) {   // RESET TO DEFAULTS
@@ -455,7 +468,7 @@ void bind_row_input(int row, bool pad) {
 }
 
 void bind_row_clear(int row, bool pad) {
-    row--;   // (after DEVICE)
+    row -= DEVICE_ROWS;   // (after DEVICE)
     std::vector<int> a = acts(pad);
     if (row < 0 || row >= int(a.size())) return;
     int* in = pad ? lay().pad[a[size_t(row)]] : lay().key[a[size_t(row)]];
