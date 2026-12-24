@@ -106,6 +106,7 @@ void FrontendSettings::load(const char* path, const char* section) {
     // iOS port: choices its menu does not have (a file saved before they left)
     if (aspect == 1 || aspect == 2) aspect = 0;
     button_prompts = 0;
+    speed_blur = 0;   // (it drew the dirt wrong on the iPhone)
 #endif
 }
 
