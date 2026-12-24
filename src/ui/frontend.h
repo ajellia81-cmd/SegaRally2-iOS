@@ -382,7 +382,7 @@ private:
     static const wchar_t* const RECORD_TAB_NAMES[RECORD_TAB_COUNT];
     int tab_count() const {
 #ifdef __APPLE__
-        if (screen_ != Screen::Records) return TAB_COUNT - 1;   // (iOS port: no GAME tab, its telemetry is PC only)
+        if (screen_ != Screen::Records) return TAB_COUNT - 2;   // (iOS port: no WHEEL or GAME tab, the last two: racing wheels and telemetry are PC only)
 #endif
         return screen_ == Screen::Records ? RECORD_TAB_COUNT : TAB_COUNT;
     }
